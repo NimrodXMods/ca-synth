@@ -1,0 +1,67 @@
+{
+  "version": "2.0.0",
+  "tasks": [
+    {
+      "label": "Synthesize NAND netlist",
+      "type": "shell",
+      "command": "cmd",
+      "args": [
+        "/c",
+        "call R:\\oss-cad-suite\\environment.bat && yosys synth.ys"
+      ],
+      "options": {
+        "cwd": "${workspaceFolder}"
+      },
+      "group": {
+        "kind": "build",
+        "isDefault": true
+      },
+      "presentation": {
+        "reveal": "always",
+        "panel": "shared",
+        "focus": false
+      },
+      "problemMatcher": []
+    },
+    {
+      "label": "Simulate tb_top",
+      "type": "shell",
+      "command": "cmd",
+      "args": [
+        "/c",
+        "call R:\\oss-cad-suite\\environment.bat && iverilog -o tb_top.vvp -s tb_top design.v && vvp tb_top.vvp"
+      ],
+      "options": {
+        "cwd": "${workspaceFolder}"
+      },
+      "group": {
+        "kind": "test",
+        "isDefault": true
+      },
+      "presentation": {
+        "reveal": "always",
+        "panel": "shared",
+        "focus": false
+      },
+      "problemMatcher": []
+    },
+    {
+      "label": "Clean build artifacts",
+      "type": "shell",
+      "command": "cmd",
+      "args": [
+        "/c",
+        "del /q nand_netlist*.v nand_netlist*.blif nand_netlist*.json yosys.log synth*.log 2>nul & echo Clean complete."
+      ],
+      "options": {
+        "cwd": "${workspaceFolder}"
+      },
+      "presentation": {
+        "reveal": "always",
+        "panel": "shared",
+        "focus": false
+      },
+      "problemMatcher": []
+    }
+  ]
+}

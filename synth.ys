@@ -1,0 +1,37 @@
+# Yosys script: Verilog -> NAND2 netlist
+#
+# Flow:
+#   1) synth to generic gates
+#   2) ABC maps to NAND2 (+ helper INV for ABC's mapper)
+#   3) techmap folds genlib INV cells into NAND2(a,a) via inv_to_nand.v
+#   4) flatten into one module
+#   5) write to netlist formats
+
+# checks
+read_verilog design.v
+hierarchy -check -top top
+
+# 1)
+proc; opt; fsm; opt; memory; opt
+synth -top top
+
+show -format svg top
+
+# 2)
+abc -genlib NAND2.genlib -fast
+
+# 3)
+techmap -map inv_to_nand.v
+
+cd top
+
+# 4)
+flatten
+clean
+
+# 5)
+write_verilog -noattr -noexpr -nohex nand_netlist.v
+write_blif -gates -conn nand_netlist.blif
+write_json nand_netlist.json
+
+stat

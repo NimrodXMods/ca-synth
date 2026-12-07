@@ -1,0 +1,562 @@
+{
+  "creator": "Yosys 0.66+115 (git sha1 5d7486115, Release, GNU /usr/bin/x86_64-w64-mingw32-g++ 13.2.1)",
+  "modules": {
+    "top": {
+      "attributes": {
+        "top": "00000000000000000000000000000001",
+        "src": "design.v:45.1-59.10"
+      },
+      "ports": {
+        "a": {
+          "direction": "input",
+          "bits": [ 2 ]
+        },
+        "b": {
+          "direction": "input",
+          "bits": [ 3 ]
+        },
+        "cin": {
+          "direction": "input",
+          "bits": [ 4 ]
+        },
+        "sum": {
+          "direction": "output",
+          "bits": [ 5 ]
+        },
+        "cout": {
+          "direction": "output",
+          "bits": [ 6 ]
+        }
+      },
+      "cells": {
+        "$flatten\\fa.$abc$85$auto$blifparse.cc:397:parse_blif$86": {
+          "hide_name": 1,
+          "type": "NAND2",
+          "parameters": {
+          },
+          "attributes": {
+            "module_not_derived": "00000000000000000000000000000001",
+            "src": "inv_to_nand.v:4.9-8.4"
+          },
+          "connections": {
+            "O": [ 7 ],
+            "a": [ 8 ],
+            "b": [ 8 ]
+          }
+        },
+        "$flatten\\fa.$abc$85$auto$blifparse.cc:397:parse_blif$87": {
+          "hide_name": 1,
+          "type": "NAND2",
+          "parameters": {
+          },
+          "attributes": {
+            "module_not_derived": "00000000000000000000000000000001",
+            "src": "inv_to_nand.v:4.9-8.4"
+          },
+          "connections": {
+            "O": [ 9 ],
+            "a": [ 10 ],
+            "b": [ 10 ]
+          }
+        },
+        "$flatten\\fa.$abc$85$auto$blifparse.cc:397:parse_blif$88": {
+          "hide_name": 1,
+          "type": "NAND2",
+          "parameters": {
+          },
+          "attributes": {
+          },
+          "connections": {
+            "O": [ 6 ],
+            "a": [ 9 ],
+            "b": [ 7 ]
+          }
+        },
+        "$flatten\\fa.ha1.$abc$89$auto$blifparse.cc:397:parse_blif$90": {
+          "hide_name": 1,
+          "type": "NAND2",
+          "parameters": {
+          },
+          "attributes": {
+          },
+          "connections": {
+            "O": [ 11 ],
+            "a": [ 3 ],
+            "b": [ 2 ]
+          }
+        },
+        "$flatten\\fa.ha1.$abc$89$auto$blifparse.cc:397:parse_blif$91": {
+          "hide_name": 1,
+          "type": "NAND2",
+          "parameters": {
+          },
+          "attributes": {
+            "module_not_derived": "00000000000000000000000000000001",
+            "src": "inv_to_nand.v:4.9-8.4"
+          },
+          "connections": {
+            "O": [ 8 ],
+            "a": [ 11 ],
+            "b": [ 11 ]
+          }
+        },
+        "$flatten\\fa.ha1.$abc$89$auto$blifparse.cc:397:parse_blif$92": {
+          "hide_name": 1,
+          "type": "NAND2",
+          "parameters": {
+          },
+          "attributes": {
+            "module_not_derived": "00000000000000000000000000000001",
+            "src": "inv_to_nand.v:4.9-8.4"
+          },
+          "connections": {
+            "O": [ 12 ],
+            "a": [ 2 ],
+            "b": [ 2 ]
+          }
+        },
+        "$flatten\\fa.ha1.$abc$89$auto$blifparse.cc:397:parse_blif$93": {
+          "hide_name": 1,
+          "type": "NAND2",
+          "parameters": {
+          },
+          "attributes": {
+          },
+          "connections": {
+            "O": [ 13 ],
+            "a": [ 3 ],
+            "b": [ 12 ]
+          }
+        },
+        "$flatten\\fa.ha1.$abc$89$auto$blifparse.cc:397:parse_blif$94": {
+          "hide_name": 1,
+          "type": "NAND2",
+          "parameters": {
+          },
+          "attributes": {
+            "module_not_derived": "00000000000000000000000000000001",
+            "src": "inv_to_nand.v:4.9-8.4"
+          },
+          "connections": {
+            "O": [ 14 ],
+            "a": [ 3 ],
+            "b": [ 3 ]
+          }
+        },
+        "$flatten\\fa.ha1.$abc$89$auto$blifparse.cc:397:parse_blif$95": {
+          "hide_name": 1,
+          "type": "NAND2",
+          "parameters": {
+          },
+          "attributes": {
+          },
+          "connections": {
+            "O": [ 15 ],
+            "a": [ 14 ],
+            "b": [ 2 ]
+          }
+        },
+        "$flatten\\fa.ha1.$abc$89$auto$blifparse.cc:397:parse_blif$96": {
+          "hide_name": 1,
+          "type": "NAND2",
+          "parameters": {
+          },
+          "attributes": {
+          },
+          "connections": {
+            "O": [ 16 ],
+            "a": [ 15 ],
+            "b": [ 13 ]
+          }
+        },
+        "$flatten\\fa.ha2.$abc$89$auto$blifparse.cc:397:parse_blif$90": {
+          "hide_name": 1,
+          "type": "NAND2",
+          "parameters": {
+          },
+          "attributes": {
+          },
+          "connections": {
+            "O": [ 17 ],
+            "a": [ 4 ],
+            "b": [ 16 ]
+          }
+        },
+        "$flatten\\fa.ha2.$abc$89$auto$blifparse.cc:397:parse_blif$91": {
+          "hide_name": 1,
+          "type": "NAND2",
+          "parameters": {
+          },
+          "attributes": {
+            "module_not_derived": "00000000000000000000000000000001",
+            "src": "inv_to_nand.v:4.9-8.4"
+          },
+          "connections": {
+            "O": [ 10 ],
+            "a": [ 17 ],
+            "b": [ 17 ]
+          }
+        },
+        "$flatten\\fa.ha2.$abc$89$auto$blifparse.cc:397:parse_blif$92": {
+          "hide_name": 1,
+          "type": "NAND2",
+          "parameters": {
+          },
+          "attributes": {
+            "module_not_derived": "00000000000000000000000000000001",
+            "src": "inv_to_nand.v:4.9-8.4"
+          },
+          "connections": {
+            "O": [ 18 ],
+            "a": [ 16 ],
+            "b": [ 16 ]
+          }
+        },
+        "$flatten\\fa.ha2.$abc$89$auto$blifparse.cc:397:parse_blif$93": {
+          "hide_name": 1,
+          "type": "NAND2",
+          "parameters": {
+          },
+          "attributes": {
+          },
+          "connections": {
+            "O": [ 19 ],
+            "a": [ 4 ],
+            "b": [ 18 ]
+          }
+        },
+        "$flatten\\fa.ha2.$abc$89$auto$blifparse.cc:397:parse_blif$94": {
+          "hide_name": 1,
+          "type": "NAND2",
+          "parameters": {
+          },
+          "attributes": {
+            "module_not_derived": "00000000000000000000000000000001",
+            "src": "inv_to_nand.v:4.9-8.4"
+          },
+          "connections": {
+            "O": [ 20 ],
+            "a": [ 4 ],
+            "b": [ 4 ]
+          }
+        },
+        "$flatten\\fa.ha2.$abc$89$auto$blifparse.cc:397:parse_blif$95": {
+          "hide_name": 1,
+          "type": "NAND2",
+          "parameters": {
+          },
+          "attributes": {
+          },
+          "connections": {
+            "O": [ 21 ],
+            "a": [ 20 ],
+            "b": [ 16 ]
+          }
+        },
+        "$flatten\\fa.ha2.$abc$89$auto$blifparse.cc:397:parse_blif$96": {
+          "hide_name": 1,
+          "type": "NAND2",
+          "parameters": {
+          },
+          "attributes": {
+          },
+          "connections": {
+            "O": [ 5 ],
+            "a": [ 21 ],
+            "b": [ 19 ]
+          }
+        },
+        "fa": {
+          "hide_name": 0,
+          "type": "$scopeinfo",
+          "parameters": {
+            "TYPE": "module"
+          },
+          "attributes": {
+            "cell_module_not_derived": "00000000000000000000000000000001",
+            "cell_src": "design.v:52.16-58.6",
+            "module": "full_adder",
+            "module_src": "design.v:17.1-43.10"
+          },
+          "port_directions": {
+          },
+          "connections": {
+          }
+        },
+        "fa.ha1": {
+          "hide_name": 0,
+          "type": "$scopeinfo",
+          "parameters": {
+            "TYPE": "module"
+          },
+          "attributes": {
+            "cell_module_not_derived": "00000000000000000000000000000001",
+            "cell_src": "design.v:28.16-33.6",
+            "hdlname": "fa ha1",
+            "module": "half_adder",
+            "module_src": "design.v:4.1-12.10"
+          },
+          "port_directions": {
+          },
+          "connections": {
+          }
+        },
+        "fa.ha2": {
+          "hide_name": 0,
+          "type": "$scopeinfo",
+          "parameters": {
+            "TYPE": "module"
+          },
+          "attributes": {
+            "cell_module_not_derived": "00000000000000000000000000000001",
+            "cell_src": "design.v:35.16-40.6",
+            "hdlname": "fa ha2",
+            "module": "half_adder",
+            "module_src": "design.v:4.1-12.10"
+          },
+          "port_directions": {
+          },
+          "connections": {
+          }
+        }
+      },
+      "netnames": {
+        "$flatten\\fa.$abc$85$new_n4": {
+          "hide_name": 1,
+          "bits": [ 7 ],
+          "attributes": {
+          }
+        },
+        "$flatten\\fa.$abc$85$new_n5": {
+          "hide_name": 1,
+          "bits": [ 9 ],
+          "attributes": {
+          }
+        },
+        "$flatten\\fa.ha1.$abc$89$new_n10": {
+          "hide_name": 1,
+          "bits": [ 15 ],
+          "attributes": {
+          }
+        },
+        "$flatten\\fa.ha1.$abc$89$new_n5": {
+          "hide_name": 1,
+          "bits": [ 11 ],
+          "attributes": {
+          }
+        },
+        "$flatten\\fa.ha1.$abc$89$new_n7": {
+          "hide_name": 1,
+          "bits": [ 12 ],
+          "attributes": {
+          }
+        },
+        "$flatten\\fa.ha1.$abc$89$new_n8": {
+          "hide_name": 1,
+          "bits": [ 13 ],
+          "attributes": {
+          }
+        },
+        "$flatten\\fa.ha1.$abc$89$new_n9": {
+          "hide_name": 1,
+          "bits": [ 14 ],
+          "attributes": {
+          }
+        },
+        "$flatten\\fa.ha2.$abc$89$new_n10": {
+          "hide_name": 1,
+          "bits": [ 21 ],
+          "attributes": {
+          }
+        },
+        "$flatten\\fa.ha2.$abc$89$new_n5": {
+          "hide_name": 1,
+          "bits": [ 17 ],
+          "attributes": {
+          }
+        },
+        "$flatten\\fa.ha2.$abc$89$new_n7": {
+          "hide_name": 1,
+          "bits": [ 18 ],
+          "attributes": {
+          }
+        },
+        "$flatten\\fa.ha2.$abc$89$new_n8": {
+          "hide_name": 1,
+          "bits": [ 19 ],
+          "attributes": {
+          }
+        },
+        "$flatten\\fa.ha2.$abc$89$new_n9": {
+          "hide_name": 1,
+          "bits": [ 20 ],
+          "attributes": {
+          }
+        },
+        "a": {
+          "hide_name": 0,
+          "bits": [ 2 ],
+          "attributes": {
+            "src": "design.v:46.17-46.18"
+          }
+        },
+        "b": {
+          "hide_name": 0,
+          "bits": [ 3 ],
+          "attributes": {
+            "src": "design.v:47.17-47.18"
+          }
+        },
+        "cin": {
+          "hide_name": 0,
+          "bits": [ 4 ],
+          "attributes": {
+            "src": "design.v:48.17-48.20"
+          }
+        },
+        "cout": {
+          "hide_name": 0,
+          "bits": [ 6 ],
+          "attributes": {
+            "src": "design.v:50.17-50.21"
+          }
+        },
+        "fa.a": {
+          "hide_name": 0,
+          "bits": [ 2 ],
+          "attributes": {
+            "hdlname": "fa a",
+            "src": "design.v:18.17-18.18"
+          }
+        },
+        "fa.b": {
+          "hide_name": 0,
+          "bits": [ 3 ],
+          "attributes": {
+            "hdlname": "fa b",
+            "src": "design.v:19.17-19.18"
+          }
+        },
+        "fa.carry1": {
+          "hide_name": 0,
+          "bits": [ 8 ],
+          "attributes": {
+            "hdlname": "fa carry1",
+            "src": "design.v:25.10-25.16"
+          }
+        },
+        "fa.carry2": {
+          "hide_name": 0,
+          "bits": [ 10 ],
+          "attributes": {
+            "hdlname": "fa carry2",
+            "src": "design.v:26.10-26.16"
+          }
+        },
+        "fa.cin": {
+          "hide_name": 0,
+          "bits": [ 4 ],
+          "attributes": {
+            "hdlname": "fa cin",
+            "src": "design.v:20.17-20.20"
+          }
+        },
+        "fa.cout": {
+          "hide_name": 0,
+          "bits": [ 6 ],
+          "attributes": {
+            "hdlname": "fa cout",
+            "src": "design.v:22.17-22.21"
+          }
+        },
+        "fa.ha1.a": {
+          "hide_name": 0,
+          "bits": [ 2 ],
+          "attributes": {
+            "hdlname": "fa ha1 a",
+            "src": "design.v:5.17-5.18"
+          }
+        },
+        "fa.ha1.b": {
+          "hide_name": 0,
+          "bits": [ 3 ],
+          "attributes": {
+            "hdlname": "fa ha1 b",
+            "src": "design.v:6.17-6.18"
+          }
+        },
+        "fa.ha1.cout": {
+          "hide_name": 0,
+          "bits": [ 8 ],
+          "attributes": {
+            "hdlname": "fa ha1 cout",
+            "src": "design.v:8.17-8.21"
+          }
+        },
+        "fa.ha1.sum": {
+          "hide_name": 0,
+          "bits": [ 16 ],
+          "attributes": {
+            "hdlname": "fa ha1 sum",
+            "src": "design.v:7.17-7.20"
+          }
+        },
+        "fa.ha2.a": {
+          "hide_name": 0,
+          "bits": [ 16 ],
+          "attributes": {
+            "hdlname": "fa ha2 a",
+            "src": "design.v:5.17-5.18"
+          }
+        },
+        "fa.ha2.b": {
+          "hide_name": 0,
+          "bits": [ 4 ],
+          "attributes": {
+            "hdlname": "fa ha2 b",
+            "src": "design.v:6.17-6.18"
+          }
+        },
+        "fa.ha2.cout": {
+          "hide_name": 0,
+          "bits": [ 10 ],
+          "attributes": {
+            "hdlname": "fa ha2 cout",
+            "src": "design.v:8.17-8.21"
+          }
+        },
+        "fa.ha2.sum": {
+          "hide_name": 0,
+          "bits": [ 5 ],
+          "attributes": {
+            "hdlname": "fa ha2 sum",
+            "src": "design.v:7.17-7.20"
+          }
+        },
+        "fa.sum": {
+          "hide_name": 0,
+          "bits": [ 5 ],
+          "attributes": {
+            "hdlname": "fa sum",
+            "src": "design.v:21.17-21.20"
+          }
+        },
+        "fa.sum1": {
+          "hide_name": 0,
+          "bits": [ 16 ],
+          "attributes": {
+            "hdlname": "fa sum1",
+            "src": "design.v:24.10-24.14"
+          }
+        },
+        "sum": {
+          "hide_name": 0,
+          "bits": [ 5 ],
+          "attributes": {
+            "src": "design.v:49.17-49.20"
+          }
+        }
+      }
+    }
+  }
+}

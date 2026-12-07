@@ -1,0 +1,12 @@
+# ABC technology library. INV is required for ABC's mapper to run; we
+# eliminate standalone inverters afterward with inv_to_nand.v techmap.
+
+GATE zero 0 O=CONST0;
+GATE one  0 O=CONST1;
+
+GATE inv 1 O = ! a;
+PIN a INV 1 1 1 1 1 1
+
+GATE NAND2 1 O = ! (a * b);
+PIN a INV 1 1 1 1 1 1
+PIN b INV 1 1 1 1 1 1
