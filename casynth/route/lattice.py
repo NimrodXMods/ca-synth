@@ -1,0 +1,110 @@
+"""Routing lattice: node (i, j) is pixel (2i, 2j); an edge paints both nodes and the pixel between.
+
+Each node holds at most one net, so different nets stay at least one black pixel apart.
+"""
+
+from casynth.common.layout import PIN_STRIP, Node, Placement
+from casynth.common.netlist import IO, Netlist, net_terminals
+from casynth.common.ports import PortSpec, pin_positions
+from casynth.common.tile import Tile
+
+
+class Lattice:
+    def __init__(self, ni: int, nj: int):
+        self.ni = ni
+        self.nj = nj
+        self.terminals: dict[int, list[Node]] = {}
+        self._blocked: set[Node] = set()
+        self._reserved: dict[Node, int] = {}
+        self._tile_nodes: set[Node] = set()  # nodes whose pixel lies inside a placed tile
+        self._north_below = 0  # nodes with j < this are north of every tile
+        self._south_above = nj  # nodes with j >= this are south of every tile
+        self._io_kind: dict[int, str] = {}
+
+    def in_bounds(self, n: Node) -> bool:
+        return 0 <= n[0] < self.ni and 0 <= n[1] < self.nj
+
+    def blocked(self, n: Node) -> bool:
+        return not self.in_bounds(n) or n in self._blocked
+
+    def reserved(self, n: Node) -> int | None:
+        return self._reserved.get(n)
+
+    def edge_ok(self, u: Node, v: Node, net: int) -> bool:
+        if abs(u[0] - v[0]) + abs(u[1] - v[1]) != 1:
+            return False
+        if self.blocked(u) or self.blocked(v):
+            return False
+        for a, b in ((u, v), (v, u)):
+            if a in self._tile_nodes and (b in self._tile_nodes or self._reserved.get(a) != net):
+                return False  # leave a tile only from a pin node, outward, for its own net
+        return all(self._reserved.get(n, net) == net for n in (u, v))
+
+    def band(self, n: Node) -> str | None:
+        if n[1] < self._north_below:
+            return "north"
+        if n[1] >= self._south_above:
+            return "south"
+        return None
+
+    def io_kind(self, net: int) -> str | None:
+        return self._io_kind.get(net)
+
+
+def build_lattice(pl: Placement, tiles: dict[str, Tile], nl: Netlist, spec: PortSpec) -> Lattice:
+    lat = Lattice((pl.width + 1) // 2, (pl.height + 1) // 2)
+    cell_by_name = {c.name: c for c in nl.cells}
+    top = bottom = None
+
+    for name, pc in pl.cells.items():
+        cell = cell_by_name[name]
+        t = tiles[cell.type].oriented(pc.o)
+        for i in range((pc.x + 1) // 2, (pc.x + t.w - 1) // 2 + 1):
+            for j in range((pc.y + 1) // 2, (pc.y + t.h - 1) // 2 + 1):
+                if lat.in_bounds((i, j)):
+                    lat._tile_nodes.add((i, j))
+                    lat._blocked.add((i, j))
+        top = pc.y if top is None else min(top, pc.y)
+        bottom = pc.y + t.h - 1 if bottom is None else max(bottom, pc.y + t.h - 1)
+        for pin_name, p in t.pins.items():
+            node = ((pc.x + p.x) // 2, (pc.y + p.y) // 2)
+            if lat.in_bounds(node):
+                lat._blocked.discard(node)
+                lat._reserved[node] = cell.pins[pin_name]
+                lat.terminals.setdefault(cell.pins[pin_name], []).append(node)
+
+    if top is not None:
+        lat._north_below = (top + 1) // 2
+        lat._south_above = bottom // 2 + 1
+
+    port_nets = {(port, bit): net
+                 for ports in (nl.inputs, nl.outputs)
+                 for port, nets in ports.items() for bit, net in enumerate(nets)}
+    strip_cols = (PIN_STRIP + 1) // 2
+    pin_rows = set()
+    for (port, bit), (x, y) in pin_positions(spec).items():
+        net = port_nets.get((port, bit))
+        j = y // 2
+        if net is None or not lat.in_bounds((0, j)):
+            continue
+        pin_rows.add(j)
+        for i in range(min(strip_cols, lat.ni)):
+            lat._blocked.discard((i, j))
+            lat._reserved[(i, j)] = net
+        lat.terminals.setdefault(net, []).append((0, j))
+    for j in range(lat.nj):
+        if j not in pin_rows:
+            for i in range(min(strip_cols, lat.ni)):
+                lat._blocked.add((i, j))
+
+    is_input = {p.name: p.is_input for p in spec.ports}
+    kinds: dict[int, set[str]] = {}
+    for net, terms in net_terminals(nl).items():
+        for t in terms:
+            if t.owner == IO:
+                port = t.pin.rsplit("[", 1)[0]
+                kinds.setdefault(net, set()).add("in" if is_input[port] else "out")
+    for net, k in kinds.items():
+        if len(k) == 1:
+            lat._io_kind[net] = next(iter(k))
+    return lat
