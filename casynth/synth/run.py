@@ -7,7 +7,6 @@ import tempfile
 from pathlib import Path
 
 _HERE = Path(__file__).resolve().parent
-DEFAULT_YOSYS = "R:/oss-cad-suite/bin/yosys.exe"
 
 
 class SynthError(Exception):
