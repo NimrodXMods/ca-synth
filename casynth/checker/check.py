@@ -1,0 +1,93 @@
+"""Check a CA image against a level: DRC plus functional comparison."""
+
+import argparse
+import random
+from dataclasses import dataclass
+
+from casynth.checker.drc import Issue, drc
+from casynth.checker.evaluate import CombLoop, evaluate_vectors
+from casynth.checker.extract import extract
+from casynth.common import netlist as nlmod
+from casynth.common.bitmap import Bitmap
+from casynth.common.ports import PortSpec
+
+EXHAUSTIVE_MAX_BITS = 16
+
+
+@dataclass
+class Report:
+    ok: bool
+    issues: list[Issue]
+    failures: list[str]
+
+
+def _vectors(spec: PortSpec, netlist, count: int, seed: int):
+    """(name, input values, expected output values) per test vector."""
+    inputs = [p for p in spec.ports if p.is_input]
+    outputs = {p.name for p in spec.ports if not p.is_input}
+    if spec.cases:
+        for i, case in enumerate(spec.cases):
+            name = spec.case_names[i] if i < len(spec.case_names) and spec.case_names[i] else f"#{i}"
+            yield (name, {p.name: case[p.name] for p in inputs},
+                   {k: v for k, v in case.items() if k in outputs})
+        return
+    if netlist is None:
+        raise ValueError("level has no test cases and no reference netlist was given")
+    total = sum(p.width for p in inputs)
+    if total <= EXHAUSTIVE_MAX_BITS:
+        raws = range(1 << total)
+    else:
+        rng = random.Random(seed)
+        raws = (rng.getrandbits(total) for _ in range(count))
+    for raw in raws:
+        values = {}
+        for p in inputs:
+            values[p.name] = raw & ((1 << p.width) - 1)
+            raw >>= p.width
+        name = " ".join(f"{k}={v}" for k, v in values.items())
+        expect = nlmod.evaluate(netlist, values)
+        yield name, values, {k: v for k, v in expect.items() if k in outputs}
+
+
+def check(bmp: Bitmap, spec: PortSpec, netlist: nlmod.Netlist | None = None,
+          vectors: int = 256, seed: int = 0) -> Report:
+    tests = list(_vectors(spec, netlist, vectors, seed))
+    c = extract(bmp.padded(8))  # CA pads to a multiple of 8 before NAND detection
+    issues = drc(c, spec)
+    failures = []
+    try:
+        got = evaluate_vectors(c, spec, [values for _, values, _ in tests])
+    except CombLoop as e:
+        failures.append(f"combinational loop: {e}")
+        got = []
+    widths = {p.name: p.width for p in spec.ports}
+    for (name, _, expect), result in zip(tests, got):
+        for port, want in expect.items():
+            have = result[port]
+            if have != want:
+                shown = "X" if have is None else format(have, "0%db" % widths[port])
+                failures.append(f"case {name}: {port} = {shown}, expected "
+                                f"{format(want, '0%db' % widths[port])}")
+    ok = not failures and not any(i.level == "error" for i in issues)
+    return Report(ok, issues, failures)
+
+
+def format_report(r: Report, limit: int = 20) -> str:
+    lines = ["check: " + ("PASS" if r.ok else "FAIL")]
+    lines += [f"  {i.level} {i.code}: {i.msg}" for i in r.issues]
+    lines += [f"  fail {f}" for f in r.failures[:limit]]
+    if len(r.failures) > limit:
+        lines.append(f"  ... {len(r.failures) - limit} more failures")
+    return "\n".join(lines)
+
+
+def main(argv: list[str], spec: PortSpec, netlist: nlmod.Netlist | None = None) -> int:
+    """`check <png>`; the CLI resolves --level/--ports/--netlist into `spec` and `netlist`."""
+    ap = argparse.ArgumentParser(prog="casynth check")
+    ap.add_argument("png")
+    ap.add_argument("--vectors", type=int, default=256)
+    ap.add_argument("--seed", type=int, default=0)
+    args = ap.parse_args(argv)
+    r = check(Bitmap.from_png(args.png), spec, netlist, args.vectors, args.seed)
+    print(format_report(r))
+    return 0 if r.ok else 1

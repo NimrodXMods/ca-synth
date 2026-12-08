@@ -86,6 +86,15 @@ class Circuit:
         return self.v_net[y * self.w + x]
 
 
+_BY_ORIENT = {pd.orient: pd for pd in _PATTERNS}
+
+
+def socket_positions(n: Nand) -> tuple[tuple[int, int], tuple[int, int], tuple[int, int]]:
+    """Pixel positions of the A, B and output sockets of `n`."""
+    pd = _BY_ORIENT[n.orient]
+    return tuple((n.x + sx, n.y + sy) for sx, sy in (pd.a, pd.b, pd.out))
+
+
 def _find_nands(w: int, h: int, img: bytearray) -> list[tuple[_Pattern, int, int]]:
     """find_nands: all matches on the unmodified image, pattern-major, candidates raster."""
 

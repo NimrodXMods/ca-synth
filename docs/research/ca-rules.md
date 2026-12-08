@@ -5,8 +5,9 @@ unless prefixed `ca-synth:`. Coordinates are (x, y), y grows downward.
 
 ## 1. What counts as wire
 
-- **Import of a plain PNG** (no layer magic): `image_decode_layers_log` -> `image_remove_blacks`
-  (img.c:1253-1265, img.c:250-263). Each pixel's gray = `int(0.299R + 0.587G + 0.114B)`
+- **Import of a plain PNG** (no layer magic): `image_decode_layers` -> `image_decode_layers_const`
+  -> `image_remove_blacks` (img.c:1450-1451, 1317-1334, 250-263; `image_decode_layers_log`,
+  img.c:1254, is not used by the loaders). Each pixel's gray = `int(0.299R + 0.587G + 0.114B)`
   (img.c:30-37). If gray < 1 the pixel becomes BLANK (alpha 0); otherwise alpha is forced to 255
   (`to_valid_color`, img.c:27).
   - So the PNG's **alpha is ignored** on import; a transparent pixel with non-black RGB becomes wire.
@@ -15,8 +16,15 @@ unless prefixed `ca-synth:`. Coordinates are (x, y), y grows downward.
 - **Simulator view**: `gen_fg_code` marks a pixel as foreground iff `alpha != 0` (pixel_graph.c:335).
 - Image is padded to a multiple of 8 on load with blank pixels (paint.c:584-586, img.c:1230-1247;
   also player.c:283). Max editor size 8192 (`max_img_size = 8*1024`, paint.c:556).
-- Plain PNG = 1 layer. Multi-layer images use alpha-encoded magic in pixels 0..4 (img.c:1170-1174,
-  1260-1266); with alpha 255 everywhere this is not triggered.
+- Plain PNG = 1 layer. Multi-layer images carry magic in the alpha of pixels 0..4 of row 0:
+  `255 - a` = 7, 11, 17 (img.c:14-16), version 1, layer count n (img.c:1216-1222, 1321-1340).
+  The n layers have equal size and are stacked vertically (layer l = rows l*h/n .. (l+1)*h/n - 1);
+  in a decoded layer any non-zero RGB is wire (img.c:1341-1371). With alpha 255 everywhere this is
+  not triggered. ca-synth v1 reads and writes single-layer images only. CA's own solutions that are
+  multi-layer (found 2026-12-07): 01_basics1/a_eq_b2, 02_sevseg1/{decoder_2bit, decoder3,
+  match_many}, 03_routing1/{bus2, mux_4_1, mux_4_2, router}, 04_memory1/{npu1, registerfile}.
+  E.g. decoder_2bit.png is 56x112 = two 56x56 layers; its `decoded` outputs run on layer 1
+  (rows 70-76 = layer-1 y 14-20) and reach layer-0 logic at x=43..49, so read as one layer it fails.
 
 ## 2. Connectivity (4-neighbor, with crossings)
 
@@ -45,8 +53,13 @@ Consequences:
 - A 2x2 block of wire is fully connected (each pixel is an L).
 - `get_crossing_pixel_direction` (pixel_graph.c:49-66) uses color only to choose render orientation,
   not connectivity.
-- A driver/socket (FLAG_DRV) on a crossing center attaches only to the horizontal run
-  (pixel_graph.c:263-277). Do not put terminals on crossings.
+- Terminals (NAND sockets and outputs, level pins) are resolved through the painted wire map, not
+  through their graph node: `gen_wire_map` paints every component's nodes and edges into a per-pixel
+  map and `wire_graph_init` reads `wire_img[idx]` for each driver and socket (wire_graph.c:96-117,
+  155-227). At a crossing center the map holds the **vertical** net (it is painted after the
+  horizontal one), so a terminal on a crossing attaches to the vertical run. (The FLAG_DRV node
+  itself is added on the horizontal run, pixel_graph.c:263-277, but the lookup does not use it.)
+  Do not put terminals on crossings. (Corrected 2026-12-07; this line previously said horizontal.)
 
 ## 3. NAND gate
 
@@ -123,6 +136,12 @@ is unchecked, but if it is wire it merges A and B into one net by normal 4-conne
   (last_y + 4 + 4). In/out ports on the same side share the same y sequence, in declaration order.
 - A pin is a single pixel; it attaches to whatever wire covers it. Unconnected level pins are a
   soft error (flagged, not fatal) (wire_graph.c:169-180, 208-210).
+  An unconnected level output pin (PIN_IMG2LUA socket) keeps its initial UNDEFINED value
+  (sim.c:375-377), so the level reads X there; a level input pin's wire may also be read directly
+  by an output pin (one driver, legal; CA's shift solutions do this).
+- Combinational levels (`shared/comb_level.lua` -> `easyAddTest`, CombinatorialTest:update) write
+  the case's inputs, then on the next update compare every circuit-output port whose expected
+  value is not nil; a `2...` token in a test line means "don't care" (`bits` returns nil).
 
 ### Drivers, floating, loops
 - Two drivers (NAND outputs and/or Lua outputs) on one wire -> STATUS_CONFLICT, hard error
