@@ -26,7 +26,7 @@ from running.
 
 v1 works end to end: Verilog in, a Circuit Artist PNG out, checked by a built-in pixel-level checker. Targets the
 single-layer kernel levels (halfadder, fulladder, adder4bit, decoder1, decoder2, decoder_2bit, sevenseg, shift1,
-shift2, barrel1). No level is accepted in CA on the current tiles yet (halfadder and adder4bit passed on the earlier tiles); all 10 await a re-test, see `TODO.md` for level, commit and result.
+shift2, barrel1). All 10 pass in CA (Steam beta v1.1); see `TODO.md` for level, commit and result.
 Sequential logic and multi-layer images are not supported yet.
 
 ## Circuit Artist code

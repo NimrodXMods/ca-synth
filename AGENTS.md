@@ -22,8 +22,7 @@ https://steamcommunity.com/sharedfiles/filedetails/?id=3737071077,
 https://steamcommunity.com/app/3139580/workshop/.
 
 **Status: v1 flow works** (`casynth` package; the pre-redesign experiment `ca_place_route.py` was removed in v1).
-no kernel level is accepted in CA on the current tiles yet (halfadder and adder4bit passed on the pre-redesign tiles; all 10
-await a re-test), see `TODO.md` for level, commit and result. Background in `docs/research/`:
+all 10 v1 kernel levels pass in CA (the user, 2026-12-07); see `TODO.md` for level, commit and result. Background in `docs/research/`:
 - `ca-rules.md` - wire/crossing/NAND/IO-pin/sim rules, and the bugs found in the old `ca_place_route.py`.
 - `cell-library.md` - cell-type decision (NAND2 base + small macro library + sequential tiles).
 - `pnr-algorithms.md` - placement/routing survey. Reference PnR code is shallow-cloned at `R:\gitrepos\pnr-refs\`.
