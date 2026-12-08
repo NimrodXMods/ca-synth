@@ -37,9 +37,10 @@ Open work is in `TODO.md`; upstream tool bugs in `BUGS.md`.
 
 `python -m casynth build|check` (`casynth/__main__.py`, the only module importing several components). Stages:
 `portspec` (level `.lua` / `--ports` -> ports + pin pixels) -> `synth` (yosys + ABC with `ca_cells.genlib`, or
-`ca_nand.genlib` for `--nand-only`; reads `write_json`) -> `cells` (tiles in `cells/*.tile`) -> `place` (logic-depth
-initial placement + simulated annealing) -> `route` (2-px lattice, A*, PathFinder with crossings,
-inputs-north/outputs-south bias; widen + refine on failure) -> `render` (RGBA PNG) -> `checker` (extract + DRC +
+`ca_nand.genlib` for `--nand-only`; reads `write_json`) -> `cells` (tiles in `cells/*.tile`) -> `place` (rows of
+cells, each in its own rectangle (`RowPlan`): logic-depth initial rows + simulated annealing with a row-balance term) ->
+`route` (2-px lattice, A*, PathFinder with crossings, inputs-north/outputs-south bias; on failure widen grows the
+row/cell gaps near the overused nodes, then a refine anneal) -> `render` (RGBA PNG) -> `checker` (extract + DRC +
 vector evaluation); `cagame` (optional, `check --ca`: runs the PNG in the real game through the fork's `ca_cli`, needs a desktop session). `common/` holds shared types. Examples are in `examples/*.v` (the 10 v1 levels, top module `top`);
 `tests/fixtures/netlists/` has pre-synthesized JSON so tests don't need yosys.
 

@@ -1,23 +1,12 @@
-"""Initial placement: columns by logic depth, rows by the mean row of the drivers."""
-
-from collections import Counter
+"""Logic depth of each cell and v1's depth-column order (the seed of the initial row placement)."""
 
 from casynth.common.celltypes import CELL_TYPES
-from casynth.common.geometry import transformed_size
-from casynth.common.layout import PIN_STRIP, PlacedCell, Placement
 from casynth.common.netlist import Netlist
-from casynth.common.ports import PortSpec, pin_positions
-from casynth.common.tile import Tile
-from casynth.place.grid import SiteGrid
+from casynth.common.ports import pin_positions
 
 
-def _site_size(nl: Netlist, tiles: dict[str, Tile]) -> int:
-    used = [tiles[c.type] for c in nl.cells] or list(tiles.values())
-    side = max((max(t.w, t.h) for t in used), default=2)
-    return side + (side % 2)
-
-
-def _depths(nl: Netlist) -> dict[str, int]:
+def depths(nl: Netlist) -> dict[str, int]:
+    """Cell name -> logic depth (0 = fed only by level inputs or constants); ValueError on a combinational loop."""
     driver = {}
     for cell in nl.cells:
         for pin in CELL_TYPES[cell.type].outputs:
@@ -56,7 +45,7 @@ def _depths(nl: Netlist) -> dict[str, int]:
     return depth
 
 
-def _depth_order(nl, spec, depth, y0, pitch):
+def depth_order(nl, spec, depth, y0, pitch):
     """v1's depth columns and within-depth order: cell name -> (column = depth, row index in its column).
 
     Within a column, cells are sorted by the mean row of their drivers (or of the level input pin driving the
@@ -89,42 +78,3 @@ def _depth_order(nl, spec, depth, y0, pitch):
             for pin in CELL_TYPES[cell.type].outputs:
                 driver_net[cell.pins[pin]] = r
     return order
-
-
-def initial_placement(nl, tiles, spec, params):
-    """Return (SiteGrid, Assignment): cell -> (column, row, orientation 0)."""
-
-    site = _site_size(nl, tiles)
-    depth = _depths(nl)
-    ncols = max(depth.values(), default=-1) + 1
-    nrows = max(Counter(depth.values()).values(), default=0)
-    grid = SiteGrid(ncols, nrows, site, [params.gutter_px] * ncols, [params.gutter_px] * nrows,
-                    PIN_STRIP + params.gutter_px, params.margin_top_px)
-    order = _depth_order(nl, spec, depth, grid.y0, site + params.gutter_px)
-    return grid, {name: (c, r, 0) for name, (c, r) in order.items()}
-
-
-def to_placement(nl, tiles, spec, grid, assign, params):
-    """Pixel Placement covering all tiles, the right gutter, the bottom margin and every level pin.
-
-    The gap after the last column / row starts at gutter_px; whatever it holds beyond that is added to the
-    canvas width / height (that is how widen gives the east and south bands more room).
-    """
-    cells = {}
-    right = bottom = 0
-    types = {c.name: c.type for c in nl.cells}
-    for name, (c, r, o) in assign.items():
-        x, y = grid.origin(c, r)
-        cells[name] = PlacedCell(name, x, y, o)
-        w, h = transformed_size(tiles[types[name]].w, tiles[types[name]].h, o)
-        right = max(right, x + w)
-        bottom = max(bottom, y + h)
-    width = max(right, grid.x0) + params.gutter_px
-    height = bottom + params.margin_bottom_px
-    pins = pin_positions(spec)
-    if pins:
-        height = max(height, max(y for _, y in pins.values()) + 2)
-    # trailing gaps grown past the gutter (by widen) extend the right gutter / bottom margin
-    width += max(0, grid.col_gap[-1] - params.gutter_px) if grid.col_gap else 0
-    height += max(0, grid.row_gap[-1] - params.gutter_px) if grid.row_gap else 0
-    return Placement(cells, width, height)

@@ -1,13 +1,20 @@
+import copy
+import random
 import unittest
+from dataclasses import replace
 from pathlib import Path
 
 from casynth.cells.library import load_library
+from casynth.common.geometry import transformed_size
 from casynth.common.layout import PIN_STRIP
 from casynth.common.netlist import Cell, Netlist
-from casynth.common.ports import Port, PortSpec, pin_positions
-from casynth.place import PlaceParams, SiteGrid, initial_placement, to_placement
-from casynth.place.anneal import anneal, cost
-from casynth.place.widen import widen
+from casynth.common.ports import Port, PortSpec
+from casynth.common.tile import TilePin
+from casynth.place import (PlaceParams, RowPlan, initial_placement, pack, row_widths, target_width,
+                           to_placement)
+from casynth.place.anneal import _Model, anneal, placement_cost
+from casynth.place.initial import depths
+from casynth.place.widen import STEP_PX, widen
 from casynth.synth.read_json import read_yosys_json
 
 FIX = Path(__file__).parent / "fixtures" / "netlists"
@@ -20,151 +27,248 @@ def load(name="halfadder"):
     return nl, spec
 
 
+def even(n):
+    return n + n % 2
+
+
+def cells_of(plan):
+    return sorted(n for row in plan.rows for n, _ in row)
+
+
+def chain_with_wide_cell(n, wide_at):
+    """n cells in one chain (so v1's depth columns put them all in one row): CA_INV, but CA_BUF at wide_at;
+    tiles with CA_BUF 4x as wide as CA_INV."""
+    cells = [Cell("u%02d" % k, "CA_BUF" if k == wide_at else "CA_INV", {"A": k, "Y": k + 1}) for k in range(n)]
+    nl = Netlist(cells, {"a": [0]}, {"y": [n]})
+    spec = PortSpec([Port("a", 1, True), Port("y", 1, False)])
+    tiles = dict(load_library())
+    inv = tiles["CA_INV"]
+    w = 4 * inv.w + 1  # odd
+    tiles["CA_BUF"] = replace(inv, cell_type="CA_BUF", w=w, wire=frozenset(),
+                              pins={"A": TilePin("A", 0, 2, False), "Y": TilePin("Y", w - 1, 2, True)})
+    return nl, spec, tiles
+
+
 class DepthTest(unittest.TestCase):
     def test_depths_iterative_deep_chain(self):
-        from casynth.place.initial import _depths
         n = 3000
         cells = [Cell("u%d" % i, "CA_INV", {"A": i, "Y": i + 1}) for i in range(n)]
         nl = Netlist(cells, {"a": [0]}, {"y": [n]})
-        d = _depths(nl)
+        d = depths(nl)
         self.assertEqual([d["u%d" % i] for i in range(n)], list(range(n)))
 
     def test_depths_loop_raises(self):
-        from casynth.place.initial import _depths
         nl = Netlist([Cell("u0", "CA_INV", {"A": 1, "Y": 2}), Cell("u1", "CA_INV", {"A": 2, "Y": 1})], {}, {})
         with self.assertRaises(ValueError):
-            _depths(nl)
+            depths(nl)
+
+    def test_tie_cell_is_depth_zero(self):
+        nl = Netlist([Cell("t", "CA_TIE1", {"Y": 1}), Cell("u", "CA_INV", {"A": 1, "Y": 2})], {}, {"y": [2]})
+        self.assertEqual(depths(nl), {"t": 0, "u": 1})
 
 
-class PlaceTest(unittest.TestCase):
+class AnnealTest(unittest.TestCase):
     def setUp(self):
         self.tiles = load_library()
         self.params = PlaceParams()
 
-    def test_halfadder_sites_unique_even_and_clear_of_strip(self):
-        nl, spec = load()
-        grid, assign = initial_placement(nl, self.tiles, spec, self.params)
-        self.assertEqual(len(assign), len(nl.cells))
-        self.assertEqual(len(set((c, r) for c, r, _ in assign.values())), len(nl.cells))
-        pl = to_placement(nl, self.tiles, spec, grid, assign, self.params)
-        for pc in pl.cells.values():
-            self.assertEqual((pc.x % 2, pc.y % 2), (0, 0))
-            self.assertGreaterEqual(pc.x, PIN_STRIP + self.params.gutter_px)
-        self.assertEqual(grid.x0, PIN_STRIP + self.params.gutter_px)
+    def check_plan(self, plan, start, nl):
+        self.assertEqual(cells_of(plan), sorted(c.name for c in nl.cells))
+        self.assertLessEqual(len(plan.rows), len(start.rows))
+        self.assertTrue(all(plan.rows))  # emptied rows are dropped
+        self.assertEqual(len(plan.row_gap), len(plan.rows))
+        gaps = iter(start.row_gap)
+        self.assertTrue(all(g in gaps for g in plan.row_gap))  # the kept rows' gaps, in order
+        self.assertEqual((plan.cell_gap, plan.left_gap, plan.top_gap),
+                         (start.cell_gap, start.left_gap, start.top_gap))
+        self.assertTrue(all(0 <= o < 8 for row in plan.rows for _, o in row))
 
-    def test_later_depth_is_later_column(self):
-        nl, spec = load("adder4bit")
-        _, assign = initial_placement(nl, self.tiles, spec, self.params)
-        driver = {c.pins["Y"]: c for c in nl.cells if "Y" in c.pins}
-        seen = False
-        for c in nl.cells:
-            for p in ("A", "B", "S"):
-                if c.pins.get(p) in driver:
-                    seen = True
-                    self.assertGreater(assign[c.name][0], assign[driver[c.pins[p]].name][0])
-        self.assertTrue(seen)
-
-    def test_deterministic_and_tiles_never_touch(self):
-        nl, spec = load()
-        a = initial_placement(nl, self.tiles, spec, self.params)
-        self.assertEqual(a[1], initial_placement(nl, self.tiles, spec, self.params)[1])
-        grid = a[0]
-        pl = to_placement(nl, self.tiles, spec, *a, self.params)
-        boxes = [(p.x, p.y, p.x + self.tiles[c.type].w, p.y + self.tiles[c.type].h)
-                 for c in nl.cells for p in [pl.cells[c.name]]]
-        for i, b in enumerate(boxes):
-            for d in boxes[i + 1:]:
-                self.assertTrue(b[2] < d[0] or d[2] < b[0] or b[3] < d[1] or d[3] < b[1])
-        self.assertEqual(grid.origin(1, 0)[0] - grid.origin(0, 0)[0], grid.site + grid.col_gap[0])
-
-    def test_tie_cell_is_depth_zero(self):
-        nl = Netlist([Cell("t", "CA_TIE1", {"Y": 1}), Cell("u", "CA_INV", {"A": 1, "Y": 2})], {}, {"y": [2]})
-        spec = PortSpec([Port("y", 1, False)])
-        _, assign = initial_placement(nl, self.tiles, spec, self.params)
-        self.assertEqual((assign["t"][0], assign["u"][0]), (0, 1))
-
-    def test_canvas_covers_pins(self):
-        spec = PortSpec([Port("p%d" % i, 1, i < 10) for i in range(11)])
-        nl = Netlist([Cell("u", "CA_NAND2", {"A": 1, "B": 2, "Y": 3})],
-                     {"p%d" % i: [i + 1] for i in range(3)}, {})
-        grid, assign = initial_placement(nl, self.tiles, spec, self.params)
-        pl = to_placement(nl, self.tiles, spec, grid, assign, self.params)
-        self.assertGreater(pl.height, max(y for _, y in pin_positions(spec).values()))
-
-    def test_grid_origin_with_gaps(self):
-        g = SiteGrid(3, 2, 10, [4, 6, 8], [2, 2], 16, 16)
-        self.assertEqual(g.origin(2, 1), (16 + 20 + 10, 16 + 10 + 2))
-
+    def test_anneal_merges_rows(self):
+        nl, spec = load("fulladder")
+        start = initial_placement(nl, self.tiles, spec, self.params)
+        start = RowPlan([[e] for row in start.rows for e in row], [8] * len(nl.cells))  # one cell per row
+        final = anneal(nl, self.tiles, spec, start, self.params)
+        self.check_plan(final, start, nl)
+        self.assertLess(len(final.rows), len(start.rows))
 
     def test_anneal_reduces_cost(self):
         nl, spec = load("adder4bit")
-        grid, start = initial_placement(nl, self.tiles, spec, self.params)
-        before = dict(start)
-        final = anneal(nl, self.tiles, spec, grid, start, self.params)
-        self.assertEqual(start, before)  # the input assignment is left alone
-        self.assertEqual(set(final), {c.name for c in nl.cells})
-        self.assertLessEqual(cost(nl, self.tiles, spec, grid, final, self.params),
-                             cost(nl, self.tiles, spec, grid, start, self.params))
-        sites = [(c, r) for c, r, _ in final.values()]
-        self.assertEqual(len(set(sites)), len(sites))
-        for c, r, o in final.values():
-            self.assertTrue(0 <= c < grid.ncols and 0 <= r < grid.nrows and 0 <= o < 8)
-        self.assertEqual(final, anneal(nl, self.tiles, spec, grid, start, self.params))
+        start = initial_placement(nl, self.tiles, spec, self.params)
+        before = copy.deepcopy(start)
+        final = anneal(nl, self.tiles, spec, start, self.params)
+        self.assertEqual(start, before)  # the input plan is left alone
+        self.check_plan(final, start, nl)
+        self.assertLess(placement_cost(nl, self.tiles, spec, final, self.params),
+                        placement_cost(nl, self.tiles, spec, start, self.params))
 
-    def test_anneal_refine_keeps_sites_unique(self):
+    def test_anneal_deterministic(self):
+        nl, spec = load("fulladder")
+        start = initial_placement(nl, self.tiles, spec, self.params)
+        a = anneal(nl, self.tiles, spec, start, self.params)
+        self.assertEqual(a, anneal(nl, self.tiles, spec, start, self.params))
+
+    def test_anneal_refine_not_worse(self):
         nl, spec = load("barrel1")
-        grid, start = initial_placement(nl, self.tiles, spec, self.params)
-        final = anneal(nl, self.tiles, spec, grid, start, self.params, t_start=0.005)
-        self.assertLessEqual(cost(nl, self.tiles, spec, grid, final, self.params),
-                             cost(nl, self.tiles, spec, grid, start, self.params))
-        self.assertEqual(len({(c, r) for c, r, _ in final.values()}), len(nl.cells))
+        start = initial_placement(nl, self.tiles, spec, self.params)
+        start.row_gap[0] += 4
+        start.cell_gap[start.rows[0][0][0]] = 4
+        final = anneal(nl, self.tiles, spec, start, self.params, t_start=0.005)
+        self.check_plan(final, start, nl)
+        self.assertLessEqual(placement_cost(nl, self.tiles, spec, final, self.params),
+                             placement_cost(nl, self.tiles, spec, start, self.params))
 
     def test_anneal_without_cells(self):
         nl, spec = load("shift2")
-        grid, start = initial_placement(nl, self.tiles, spec, self.params)
-        self.assertEqual(anneal(nl, self.tiles, spec, grid, start, self.params), {})
+        start = initial_placement(nl, self.tiles, spec, self.params)
+        self.assertEqual(anneal(nl, self.tiles, spec, start, self.params), start)
+
+    def test_moves_undo_restore(self):
+        nl, spec = load("adder4bit")
+        plan = initial_placement(nl, self.tiles, spec, self.params)
+        plan.cell_gap[plan.rows[1][0][0]] = 4
+        plan.row_gap[0] += 4
+        m = _Model(nl, self.tiles, spec, plan, self.params)
+        rng = random.Random(7)
+        kinds = set()
+        for _ in range(300):
+            before, cost = m.plan(), m.total()
+            move = m.random_move(rng, 3)
+            if move is None:
+                continue
+            kinds.add(move[0])
+            _d, undo = m.apply(move)
+            after = m.plan()
+            # incremental cost and positions agree with a from-scratch evaluation of the moved plan
+            self.assertAlmostEqual(m.total(), placement_cost(nl, self.tiles, spec, after, self.params), delta=1e-6)
+            pos = pack(after, nl, self.tiles, self.params)[0]
+            self.assertEqual({n: (x, y, m.orient[i]) for i, n in enumerate(m.names) for x, y in [m.pos[i]]}, pos)
+            if rng.random() < 0.5:
+                m.undo(undo)
+                self.assertEqual(m.plan(), before)
+                self.assertEqual(m.total(), cost)
+        self.assertEqual(kinds, {"swap", "move", "orient"})
+
+    def test_wide_cell_rows_balanced(self):
+        params = self.params
+        for n, wide_at in ((12, 0), (20, 7), (40, 39), (50, 42), (73, 0)):
+            with self.subTest(n=n, wide_at=wide_at):
+                nl, spec, tiles = chain_with_wide_cell(n, wide_at)
+                widest = even(tiles["CA_BUF"].w) + params.gutter_px
+                limit = target_width(nl, tiles, params) + widest
+                start = initial_placement(nl, tiles, spec, params)
+                self.assertGreater(len(start.rows), 1)  # the chain's one v1 row was split
+                self.assertLessEqual(max(row_widths(start, nl, tiles, params)), limit)
+                final = anneal(nl, tiles, spec, start, params)
+                self.assertLessEqual(max(row_widths(final, nl, tiles, params)), limit)
 
 
 class WidenTest(unittest.TestCase):
     def setUp(self):
-        # columns at x = 16, 42, 70 (site 20, gaps 6, 8); rows at y = 16, 38 (gap 2)
-        self.grid = SiteGrid(3, 2, 20, [6, 8, 8], [2, 8], 16, 16)
+        self.tiles, self.params = load_library(), PlaceParams()
+        self.nl, self.spec = load("adder4bit")
+        self.types = {c.name: c.type for c in self.nl.cells}
+        self.plan = initial_placement(self.nl, self.tiles, self.spec, self.params)
+        self.pl = to_placement(self.nl, self.tiles, self.spec, self.plan, self.params)
 
-    def test_widen_grows_gap(self):
-        x = self.grid.origin(1, 0)[0] + self.grid.site + 2  # inside the gap between columns 1 and 2
-        g = widen(self.grid, [(x // 2, 15)])
-        self.assertEqual(g.col_gap, [6, 12, 8])
-        self.assertEqual(self.grid.col_gap, [6, 8, 8])  # the input grid is left alone
-        self.assertEqual((g.row_gap, g.y0), ([6, 8], 16))  # pixel y 30: row 0, nearer row_gap[0] than the top
+    def box(self, name):
+        p = self.pl.cells[name]
+        w, h = transformed_size(even(self.tiles[self.types[name]].w), even(self.tiles[self.types[name]].h), p.o)
+        return p.x, p.y, w, h
 
-    def test_widen_grows_each_gap_once_and_stays_even(self):
-        g = widen(self.grid, [(29, 18), (30, 18), (19, 9)])
-        self.assertEqual(g.col_gap, [10, 12, 8])
-        self.assertEqual((g.row_gap, g.x0, g.y0), ([6, 8], 16, 20))
-        self.assertTrue(all(v % 2 == 0 for v in g.col_gap + g.row_gap + [g.x0, g.y0]))
+    def bands(self):
+        """Per row: (top, bottom) of its cells."""
+        out = []
+        for row in self.plan.rows:
+            boxes = [self.box(n) for n, _ in row]
+            out.append((boxes[0][1], max(y + h for _, y, _, h in boxes)))
+        return out
 
-    def test_widen_before_first_site_moves_the_origin(self):
-        g = widen(self.grid, [(5, 5)])  # pixel (10, 10): left of column 0 and above row 0
-        self.assertEqual((g.x0, g.y0), (20, 20))
-        self.assertEqual((g.col_gap, g.row_gap), (self.grid.col_gap, self.grid.row_gap))
+    def grown_gaps(self, new):
+        """Segments (x0, y0, x1, y1), in the old placement, of the gaps that widen grew."""
+        segs, bands = [], self.bands()
+        W, H = self.pl.width, self.pl.height
+        if new.left_gap > self.plan.left_gap:
+            x = PIN_STRIP + self.params.gutter_px + self.plan.left_gap
+            segs.append((x, 0, x, H))
+        if new.top_gap > self.plan.top_gap:
+            segs.append((0, bands[0][0], W, bands[0][0]))
+        for r, (old, g) in enumerate(zip(self.plan.row_gap, new.row_gap)):
+            if g > old:
+                segs.append((0, bands[r][1], W, bands[r][1]))
+        for r, row in enumerate(self.plan.rows):
+            for name, _ in row:
+                if new.cell_gap.get(name, 0) > self.plan.cell_gap.get(name, 0):
+                    x, _, w, _ = self.box(name)
+                    segs.append((x + w, bands[r][0], x + w, bands[r][1]))
+        return segs
 
-    def test_widen_after_last_site_grows_trailing_gap(self):
-        g = widen(self.grid, [(60, 40)])  # pixel (120, 80): east of column 2 and south of row 1
-        self.assertEqual((g.col_gap, g.row_gap), ([6, 8, 12], [2, 12]))
+    def probe_nodes(self):
+        """Overused nodes spread over the canvas: in cells, cell gaps, row gaps, strip, margins, east band."""
+        bands = self.bands()
+        px = []
+        r1 = self.plan.rows[1]
+        x, y, w, h = self.box(r1[0][0])
+        px.append((x + w // 2, y + h // 2))  # inside the first cell of row 1
+        x, y, w, h = self.box(self.plan.rows[0][0][0])
+        px.append((x + w + 2, y + 2))  # in the gutter after the first cell of row 0
+        px.append((x + 4, bands[0][1] + 2))  # in the row gap below row 0
+        px.append((2, bands[1][0] + 2))  # in the pin strip beside row 1
+        px.append((40, 4))  # in the top margin
+        px.append((20, self.pl.height - 2))  # in the bottom margin
+        widths = row_widths(self.plan, self.nl, self.tiles, self.params)
+        short = widths.index(min(widths))
+        px.append((self.pl.width - 4, bands[short][0] + 2))  # east of the shortest row
+        return [(x // 2, y // 2) for x, y in px]
+
+    def test_widen_adds_space_near_overused(self):
+        nodes = self.probe_nodes()
+        pitch = max(max(even(t.w), even(t.h)) for t in self.tiles.values()) + self.params.gutter_px
+        for k in range(len(nodes)):
+            with self.subTest(node=nodes[k]):
+                new = widen(self.plan, self.pl, [nodes[k]], self.nl, self.tiles, self.params)
+                segs = self.grown_gaps(new)
+                self.assertTrue(segs)
+                i, j = nodes[k]
+                dist = min(max(0, x0 - 2 * i, 2 * i - x1, y0 - 2 * j, 2 * j - y1) for x0, y0, x1, y1 in segs)
+                self.assertLessEqual(dist, pitch)
+
+    def test_widen_grows_each_gap_once_by_step_and_keeps_input(self):
+        before = copy.deepcopy(self.plan)
+        nodes = self.probe_nodes()
+        new = widen(self.plan, self.pl, nodes + nodes, self.nl, self.tiles, self.params)
+        self.assertEqual(self.plan, before)
+        self.assertEqual(new.rows, self.plan.rows)
+        diffs = [b - a for a, b in zip(self.plan.row_gap, new.row_gap)]
+        diffs += [new.cell_gap.get(n, 0) - self.plan.cell_gap.get(n, 0) for n in self.types]
+        diffs += [new.left_gap - self.plan.left_gap, new.top_gap - self.plan.top_gap]
+        self.assertTrue(set(diffs) <= {0, STEP_PX})
+        self.assertIn(STEP_PX, diffs)
+        gaps = new.row_gap + list(new.cell_gap.values()) + [new.left_gap, new.top_gap]
+        self.assertTrue(all(g % 2 == 0 for g in gaps))
+        self.assertEqual(widen(self.plan, self.pl, [], self.nl, self.tiles, self.params), self.plan)
 
     def test_widen_south_and_east_grow_the_canvas(self):
-        tiles, params = load_library(), PlaceParams()
-        nl, spec = load("adder4bit")
-        grid, assign = initial_placement(nl, tiles, spec, params)
-        pl = to_placement(nl, tiles, spec, grid, assign, params)
-        south = widen(grid, [(grid.x0 // 2, (pl.height - 2) // 2)])  # bottom margin, left of the cells
-        self.assertEqual(south.row_gap[-1], grid.row_gap[-1] + 4)
-        pl_s = to_placement(nl, tiles, spec, south, assign, params)
-        self.assertEqual(pl_s.height, pl.height + 4)
-        self.assertEqual({n: c.y for n, c in pl_s.cells.items()}, {n: c.y for n, c in pl.cells.items()})
-        east = widen(grid, [((pl.width - 2) // 2, 20)])  # right gutter, beside row 0
-        self.assertEqual(east.col_gap[-1], grid.col_gap[-1] + 4)
-        self.assertEqual(to_placement(nl, tiles, spec, east, assign, params).width, pl.width + 4)
+        south = widen(self.plan, self.pl, [(10, (self.pl.height - 2) // 2)], self.nl, self.tiles, self.params)
+        pl_s = to_placement(self.nl, self.tiles, self.spec, south, self.params)
+        self.assertEqual(pl_s.height, self.pl.height + STEP_PX)
+        east = widen(self.plan, self.pl, [((self.pl.width - 2) // 2, 10)], self.nl, self.tiles, self.params)
+        self.assertEqual(to_placement(self.nl, self.tiles, self.spec, east, self.params).width,
+                         self.pl.width + STEP_PX)
+
+    def test_widen_left_and_top_shift_all_cells(self):
+        new = widen(self.plan, self.pl, [(2, 2)], self.nl, self.tiles, self.params)  # pixel (4, 4)
+        self.assertEqual((new.left_gap, new.top_gap), (STEP_PX, STEP_PX))
+        pl = to_placement(self.nl, self.tiles, self.spec, new, self.params)
+        for n, c in pl.cells.items():
+            self.assertEqual((c.x, c.y), (self.pl.cells[n].x + STEP_PX, self.pl.cells[n].y + STEP_PX))
+
+    def test_widen_without_cells_grows_the_canvas(self):
+        nl, spec = load("shift2")
+        plan = initial_placement(nl, self.tiles, spec, self.params)
+        pl = to_placement(nl, self.tiles, spec, plan, self.params)
+        new = widen(plan, pl, [(pl.width // 4, pl.height // 4)], nl, self.tiles, self.params)
+        pl2 = to_placement(nl, self.tiles, spec, new, self.params)
+        self.assertEqual((pl2.width, pl2.height), (pl.width + STEP_PX, pl.height + STEP_PX))
 
 
 if __name__ == "__main__":

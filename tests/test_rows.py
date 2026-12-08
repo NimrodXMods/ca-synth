@@ -6,8 +6,8 @@ from casynth.common.geometry import transformed_size
 from casynth.common.layout import PIN_STRIP
 from casynth.common.netlist import Cell, Netlist
 from casynth.common.ports import Port, PortSpec, pin_positions
-from casynth.place import PlaceParams, RowPlan, initial_rows, pack, rows_to_placement, target_width
-from casynth.place.initial import _depths
+from casynth.place import PlaceParams, RowPlan, initial_placement, pack, target_width, to_placement
+from casynth.place.initial import depths
 from casynth.synth.read_json import read_yosys_json
 
 FIX = Path(__file__).parent / "fixtures" / "netlists"
@@ -46,41 +46,48 @@ class RowsTest(unittest.TestCase):
         self.assertEqual(pos["b"][0], PIN_STRIP + 8 + 10 + 8)  # rotated NOR2 is 10 wide
         self.assertEqual(bottom, 16 + 18)  # and 18 tall
 
+    def test_pack_empty_row_takes_no_space(self):
+        nl = Netlist([Cell("a", "CA_NAND2", {}), Cell("c", "CA_XOR2", {})], {}, {})
+        full = pack(RowPlan([[("a", 0)], [("c", 0)]], [10, 8]), nl, self.tiles, self.params)
+        holed = pack(RowPlan([[("a", 0)], [], [("c", 0)], []], [10, 12, 8, 6]), nl, self.tiles, self.params)
+        self.assertEqual(holed, full)
+
     def test_initial_covers_all_cells_once(self):
         for name in NAMES:
             nl, spec = load(name)
-            plan = initial_rows(nl, self.tiles, spec, self.params)
+            plan = initial_placement(nl, self.tiles, spec, self.params)
             placed = [n for row in plan.rows for n, _ in row]
             self.assertEqual(sorted(placed), sorted(c.name for c in nl.cells), name)
             self.assertEqual(len(plan.row_gap), len(plan.rows))
             limit = target_width(nl, self.tiles, self.params)
             for row in plan.rows:
                 self.assertTrue(row)
-                widths = [(self.tiles[{c.name: c.type for c in nl.cells}[n]].w + 1) // 2 * 2 + 8 for n, _ in row]
+                widths = [(self.tiles[{c.name: c.type for c in nl.cells}[n]].w + 1) // 2 * 2 + self.params.gutter_px
+                          for n, _ in row]
                 self.assertLessEqual(sum(widths[:-1]), limit, name)
 
     def test_initial_depth_left_to_right(self):
         for name in NAMES:
             nl, spec = load(name)
-            depth = _depths(nl)
-            for row in initial_rows(nl, self.tiles, spec, self.params).rows:
+            depth = depths(nl)
+            for row in initial_placement(nl, self.tiles, spec, self.params).rows:
                 ds = [depth[n] for n, _ in row]
                 self.assertEqual(ds, sorted(ds), name)
 
     def test_empty_netlist(self):
         nl, spec = load("shift2")
-        plan = initial_rows(nl, self.tiles, spec, self.params)
+        plan = initial_placement(nl, self.tiles, spec, self.params)
         self.assertEqual(plan.rows, [])
-        pl = rows_to_placement(nl, self.tiles, spec, plan, self.params)
+        pl = to_placement(nl, self.tiles, spec, plan, self.params)
         self.assertEqual(pl.cells, {})
         self.assertGreater(pl.height, max(y for _, y in pin_positions(spec).values()))
 
     def test_single_cell(self):
         spec = PortSpec([Port("p%d" % i, 1, i < 10) for i in range(11)])
         nl = Netlist([Cell("u", "CA_NAND2", {"A": 1, "B": 2, "Y": 3})], {"p%d" % i: [i + 1] for i in range(3)}, {})
-        plan = initial_rows(nl, self.tiles, spec, self.params)
+        plan = initial_placement(nl, self.tiles, spec, self.params)
         self.assertEqual(plan.rows, [[("u", 0)]])
-        pl = rows_to_placement(nl, self.tiles, spec, plan, self.params)
+        pl = to_placement(nl, self.tiles, spec, plan, self.params)
         self.assertEqual(pl.cells["u"].x, PIN_STRIP + 8)
         self.assertGreater(pl.height, max(y for _, y in pin_positions(spec).values()))
         self.assertGreaterEqual(pl.width, pl.cells["u"].x + 9)
@@ -89,7 +96,7 @@ class RowsTest(unittest.TestCase):
         g = self.params.gutter_px
         for name in NAMES:
             nl, spec = load(name)
-            pl = rows_to_placement(nl, self.tiles, spec, initial_rows(nl, self.tiles, spec, self.params), self.params)
+            pl = to_placement(nl, self.tiles, spec, initial_placement(nl, self.tiles, spec, self.params), self.params)
             types = {c.name: c.type for c in nl.cells}
             boxes = []
             for n, p in pl.cells.items():

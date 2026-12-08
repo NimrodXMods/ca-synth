@@ -20,9 +20,8 @@ from casynth.checker import check as checker
 from casynth.common.bitmap import Bitmap
 from casynth.common.layout import Layout
 from casynth.common.ports import match_netlist
-from casynth.place import PlaceParams, initial_placement, to_placement
-from casynth.place.anneal import REFINE_TEMP, anneal
-from casynth.place.anneal import cost as placement_cost
+from casynth.place import PlaceParams, initial_placement, row_widths, target_width, to_placement
+from casynth.place.anneal import REFINE_TEMP, anneal, placement_cost
 from casynth.place.widen import widen
 from casynth.portspec import PortSpecError, load_level, parse_ports_arg
 from casynth.render import render
@@ -155,13 +154,15 @@ def build(args) -> int:
     if missing:
         raise CliError("no tile for cell type(s): " + ", ".join(missing))
     params = PlaceParams(seed=args.seed)
-    grid, assign = initial_placement(nl, tiles, spec, params)
+    plan = initial_placement(nl, tiles, spec, params)
+    plan = _anneal(nl, tiles, spec, plan, params, None, args.verbose)
     if args.verbose:
-        say(f"place: {grid.ncols} column(s) x {grid.nrows} row(s), site {grid.site} px")
-    assign = _anneal(nl, tiles, spec, grid, assign, params, None, args.verbose)
+        say(f"place: {len(plan.rows)} row(s), widths "
+            + " ".join(str(w) for w in row_widths(plan, nl, tiles, params))
+            + f" px (target {target_width(nl, tiles, params)} px)")
     attempt = 0
     while True:
-        pl = to_placement(nl, tiles, spec, grid, assign, params)
+        pl = to_placement(nl, tiles, spec, plan, params)
         lat = build_lattice(pl, tiles, nl, spec)
         t0 = time.monotonic()
         try:
@@ -180,8 +181,8 @@ def build(args) -> int:
                 say(f"  ... and {len(failure.overused) - MAX_REPORTED} more")
             return 2
         attempt += 1
-        grid = widen(grid, failure.overused)
-        assign = _anneal(nl, tiles, spec, grid, assign, params, REFINE_TEMP, args.verbose)
+        plan = widen(plan, pl, failure.overused, nl, tiles, params)
+        plan = _anneal(nl, tiles, spec, plan, params, REFINE_TEMP, args.verbose)
     if args.verbose:
         say(f"route: {len(routes)} net(s) in {time.monotonic() - t0:.2f} s"
             + (f" after {attempt} widening(s)" if attempt else ""))
@@ -203,13 +204,13 @@ def build(args) -> int:
     return 0 if report.ok else 1
 
 
-def _anneal(nl, tiles, spec, grid, assign, params, t_start, verbose):
+def _anneal(nl, tiles, spec, plan, params, t_start, verbose):
     t0 = time.monotonic()
-    out = anneal(nl, tiles, spec, grid, assign, params, t_start)
+    out = anneal(nl, tiles, spec, plan, params, t_start)
     if verbose:
         say(f"anneal{' (refine)' if t_start is not None else ''}: cost "
-            f"{placement_cost(nl, tiles, spec, grid, assign, params):.0f} -> "
-            f"{placement_cost(nl, tiles, spec, grid, out, params):.0f} in {time.monotonic() - t0:.2f} s")
+            f"{placement_cost(nl, tiles, spec, plan, params):.0f} -> "
+            f"{placement_cost(nl, tiles, spec, out, params):.0f} in {time.monotonic() - t0:.2f} s")
     return out
 
 

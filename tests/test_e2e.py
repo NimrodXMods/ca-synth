@@ -90,7 +90,7 @@ HAVE_YOSYS = bool(os.environ.get("CASYNTH_YOSYS") or shutil.which("yosys"))
 
 @unittest.skipUnless(HAVE_CA, "CA repo not available (set CASYNTH_CA_REPO)")
 class AllLevelsTest(unittest.TestCase):
-    def test_all_v1_levels_build_and_pass_check(self):
+    def test_build_all_v1_fixtures(self):
         for name in LEVELS:
             with self.subTest(level=name), tempfile.TemporaryDirectory() as tmp:
                 level = os.path.join(KERNELS, name + ".lua")

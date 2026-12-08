@@ -1,8 +1,6 @@
-"""Placement: site grid, initial placement and conversion to pixel placements."""
+"""Placement: rows of cells, initial placement, annealing, widening and conversion to pixel placements."""
 
 from dataclasses import dataclass
-
-Assignment = dict[str, tuple[int, int, int]]  # cell -> (column, row, orientation)
 
 
 @dataclass
@@ -14,13 +12,11 @@ class PlaceParams:
     moves_per_cell: int = 200
     w_congestion: float = 1.0
     w_cross: float = 0.2
+    w_balance: float = 2.0  # cost per px of the longest row beyond target_width
 
 
-from casynth.place.grid import SiteGrid  # noqa: E402
-from casynth.place.initial import initial_placement, to_placement  # noqa: E402
+from casynth.place.rows import (RowPlan, cell_sizes, initial_placement, pack, row_widths,  # noqa: E402
+                               target_width, to_placement)
 
-from casynth.place.rows import (RowPlan, cell_sizes, initial_rows, pack,  # noqa: E402
-                               rows_to_placement, target_width)
-
-__all__ = ["Assignment", "PlaceParams", "SiteGrid", "initial_placement", "to_placement", "RowPlan", "cell_sizes", "initial_rows", "pack",
-           "rows_to_placement", "target_width"]
+__all__ = ["PlaceParams", "RowPlan", "cell_sizes", "initial_placement", "pack", "row_widths", "target_width",
+           "to_placement"]

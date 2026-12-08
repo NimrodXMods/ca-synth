@@ -13,9 +13,9 @@
 - [x] New yosys flow (`casynth/synth`) reading `write_json` output.
 - [x] Router: 2-px lattice A* -> PathFinder -> crossings (costed) -> annealing placement -> widen on failure.
 - [x] IO routing: inputs fan in along the north, outputs leave along the south.
-- [ ] Placer sites are square, max(w,h) of the used tiles (`place/initial.py:_site_size`), so the 9-high
-      XOR/XNOR/OR/NOR tiles (Task 14b) waste site area; halfadder grew 40x64 -> 48x72. Use rectangular sites
-      (column width / row height) so the flat tiles pay off.
+- [x] Placer sites are square, max(w,h) of the used tiles, so the 9-high XOR/XNOR/OR/NOR tiles (Task 14b) waste
+      site area; halfadder grew 40x64 -> 48x72. Done in v2 Task 3: row placement, each cell in its own rectangle
+      (`casynth/place/rows.py`); the site grid is gone.
 - [ ] Timing: check net delay vs CA's 6000-tick limit; reset for sequential tiles (sim starts at X).
 
 ## v1 manual acceptance (CA Steam beta v1.1)
@@ -47,9 +47,9 @@ All 10 v1 levels pass in CA on the current tiles (redrawn in a690ef9, Task 14b) 
       the checker does not model it. Add a crude Elmore estimate before designs get large (v1 nets are far below).
 - [ ] Level parser: accept `2` (don't-care) test tokens; reject width 0; ignore AddPort calls inside Lua comments.
 - [ ] Placement: make the logic-depth DFS iterative (recursion limit near ~1000 levels).
-- [ ] Tests: anneal test should assert a strict cost decrease on adder4bit; commit an incremental-vs-full cost check;
-      add a NAND(X,0)=1 evaluator regression test; attach outward stubs to every tile pin in all 8 orientations.
-      (Deferred minors from the v1 reviews, 2026-12-07.)
+- [ ] Tests: add a NAND(X,0)=1 evaluator regression test; attach outward stubs to every tile pin in all 8
+      orientations. (Deferred minors from the v1 reviews, 2026-12-07; the strict anneal cost decrease on adder4bit
+      and the incremental-vs-full cost check are in `tests/test_place.py` since v2 Task 3.)
 
 ## Cleanup
 - [x] Old experiment removed (`ca_place_route.py`, `synth.ys`, `NAND2.genlib`, `run.bat`, ...).
