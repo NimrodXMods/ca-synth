@@ -1,7 +1,8 @@
 import os
 import unittest
 
-from casynth.common.ports import Port, PortSpec, pin_positions
+from casynth.common.netlist import Netlist
+from casynth.common.ports import Port, PortSpec, match_netlist, pin_positions
 from casynth.portspec import PortSpecError, load_level, parse_level, parse_ports_arg
 
 CA_REPO = os.environ.get(
@@ -93,6 +94,21 @@ class TestInline(unittest.TestCase):
                         ' cases = makeCases() })')
         self.assertEqual(s.cases, [])
         self.assertEqual(sig(s), [("a", True, 2)])
+
+
+class TestMatchNetlist(unittest.TestCase):
+    NL = Netlist([], {"a": [1, 2], "b": [3]}, {"y": [4]})
+
+    def test_exact_match_is_clean(self):
+        spec = PortSpec([Port("a", 2, True), Port("b", 1, True), Port("y", 1, False)])
+        self.assertEqual(match_netlist(spec, self.NL), [])
+
+    def test_one_message_per_problem(self):
+        spec = PortSpec([Port("a", 3, True), Port("b", 1, False), Port("z", 1, False)])
+        msgs = match_netlist(spec, self.NL)
+        self.assertEqual(len(msgs), 4, msgs)
+        for name, word in (("a", "width"), ("b", "direction"), ("z", "missing"), ("y", "extra")):
+            self.assertEqual(len([m for m in msgs if f"'{name}'" in m and word in m]), 1, (name, msgs))
 
 
 if __name__ == "__main__":

@@ -28,3 +28,27 @@ def pin_positions(spec):
             pos[(port.name, bit)] = (0, y + 2 * bit)
         last_y = y + 2 * (port.width - 1)
     return pos
+
+
+def match_netlist(spec, nl):
+    """One message per level port the netlist lacks or gets wrong, and per netlist port the level lacks."""
+    msgs = []
+    for port in spec.ports:
+        want = "input" if port.is_input else "output"
+        if port.name in nl.inputs:
+            have, nets = "input", nl.inputs[port.name]
+        elif port.name in nl.outputs:
+            have, nets = "output", nl.outputs[port.name]
+        else:
+            msgs.append(f"port '{port.name}' ({want}, {port.width} bit) is missing from the design")
+            continue
+        if have != want:
+            msgs.append(f"port '{port.name}' has the wrong direction: level says {want}, design has {have}")
+        elif len(nets) != port.width:
+            msgs.append(f"port '{port.name}' has the wrong width: level says {port.width}, design has {len(nets)}")
+    known = {p.name for p in spec.ports}
+    for kind, ports in (("input", nl.inputs), ("output", nl.outputs)):
+        for name, nets in ports.items():
+            if name not in known:
+                msgs.append(f"port '{name}' ({kind}, {len(nets)} bit) is extra: the level has no such port")
+    return msgs

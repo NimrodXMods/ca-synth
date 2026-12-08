@@ -1,0 +1,188 @@
+"""casynth CLI: `build` a Verilog design into a CA PNG for a level, or `check` a PNG against a level.
+
+The only module that imports several components. Everything is printed to stdout, ASCII only.
+Exit codes: 0 = the final check passes; 1 = bad input, port mismatch, synthesis error or failed check;
+2 = routing did not converge.
+"""
+
+import argparse
+import sys
+import tempfile
+import time
+from collections import Counter
+from pathlib import Path
+
+from PIL import Image
+
+from casynth.cells.library import load_library
+from casynth.checker import check as checker
+from casynth.common.bitmap import Bitmap
+from casynth.common.layout import Layout
+from casynth.common.ports import match_netlist
+from casynth.place import PlaceParams, initial_placement, to_placement
+from casynth.portspec import PortSpecError, load_level, parse_ports_arg
+from casynth.render import render
+from casynth.route.astar import resources_used
+from casynth.route.lattice import build_lattice
+from casynth.route.pathfinder import RouteParams, RoutingFailed, route_all
+from casynth.synth.read_json import read_yosys_json
+from casynth.synth.run import SynthError, synthesize
+
+LAYER_MAGIC = (7, 11, 17)  # CA img.c:14-16, stored as 255 - alpha of the first pixels of row 0
+MULTILAYER_MSG = "multi-layer PNG not supported in v1"
+
+
+class CliError(Exception):
+    pass
+
+
+def say(msg: str = "") -> None:
+    print(str(msg).encode("ascii", "backslashreplace").decode("ascii"))
+
+
+def is_multilayer_png(path) -> bool:
+    """True if the PNG carries CA's multi-layer magic (see docs/research/ca-rules.md section 1)."""
+    with Image.open(path) as img:
+        if img.width * img.height <= 4:
+            return False
+        rgba = img.convert("RGBA")
+        alpha = [rgba.getpixel((k % rgba.width, k // rgba.width))[3] for k in range(3)]  # first pixels in memory
+    return tuple(255 - a for a in alpha) == LAYER_MAGIC
+
+
+def count_crossings(routes, terminals) -> int:
+    """Nodes where one net passes straight horizontally and a different net straight vertically."""
+    passes: dict = {}
+    for net, rn in routes.items():
+        for node, res in resources_used(rn.edges, terminals.get(net, ())).items():
+            if len(res) == 1:
+                passes.setdefault(node, set()).add(res)
+    return sum(1 for res in passes.values() if len(res) == 2)
+
+
+def _add_spec_args(ap: argparse.ArgumentParser) -> None:
+    src = ap.add_mutually_exclusive_group(required=True)
+    src.add_argument("--level", help="CA level script (.lua) giving the ports and test cases")
+    src.add_argument("--ports", help='port list "name:in|out:width,..." in declaration order')
+    ap.add_argument("--netlist", help="yosys JSON netlist of CA cells")
+    ap.add_argument("--top", default="top", help="top module (default: top)")
+
+
+def _load_spec(args):
+    try:
+        return load_level(args.level) if args.level else parse_ports_arg(args.ports)
+    except (OSError, PortSpecError) as e:
+        raise CliError(f"cannot read the port spec: {e}")
+
+
+def _read_netlist(path, top):
+    try:
+        return read_yosys_json(Path(path), top)
+    except (OSError, ValueError, KeyError) as e:
+        raise CliError(f"cannot read netlist {path}: {e}")
+
+
+def _parser() -> argparse.ArgumentParser:
+    ap = argparse.ArgumentParser(prog="casynth", description="Verilog -> Circuit Artist PNG")
+    sub = ap.add_subparsers(dest="cmd", required=True)
+
+    b = sub.add_parser("build", help="synthesize, place and route a design into a PNG, then check it")
+    b.add_argument("design", help="Verilog source")
+    _add_spec_args(b)
+    b.add_argument("-o", "--out", required=True, help="output PNG")
+    b.add_argument("--nand-only", action="store_true", help="map to NAND2 (plus ties) only")
+    b.add_argument("--seed", type=int, default=1, help="placement seed (default: 1)")
+    b.add_argument("--max-retries", type=int, default=6,
+                   help="widen-and-retry rounds after a routing failure (default: 6; not used yet)")
+    b.add_argument("-v", "--verbose", action="store_true")
+
+    c = sub.add_parser("check", help="check a PNG against a level (other options go to the checker: "
+                                     "--vectors N, --seed N)")
+    c.add_argument("png")
+    _add_spec_args(c)
+    return ap
+
+
+def build(args) -> int:
+    spec = _load_spec(args)
+    if args.netlist:
+        nl = _read_netlist(args.netlist, args.top)
+    else:
+        with tempfile.TemporaryDirectory() as tmp:
+            json_path = Path(tmp) / "netlist.json"
+            try:
+                synthesize(Path(args.design), json_path, args.top, args.nand_only)
+            except SynthError as e:
+                raise CliError(str(e))
+            nl = _read_netlist(json_path, args.top)
+
+    mismatch = match_netlist(spec, nl)
+    if mismatch:
+        say("error: the design's ports do not match the level:")
+        for m in mismatch:
+            say("  " + m)
+        return 1
+
+    tiles = load_library()
+    missing = sorted({c.type for c in nl.cells} - set(tiles))
+    if missing:
+        raise CliError("no tile for cell type(s): " + ", ".join(missing))
+    params = PlaceParams(seed=args.seed)
+    grid, assign = initial_placement(nl, tiles, spec, params)
+    pl = to_placement(nl, tiles, spec, grid, assign, params)
+    if args.verbose:
+        say(f"place: {grid.ncols} column(s) x {grid.nrows} row(s), site {grid.site} px")
+    lat = build_lattice(pl, tiles, nl, spec)
+    t0 = time.monotonic()
+    try:
+        routes = route_all(lat, RouteParams())
+    except RoutingFailed as e:
+        say(f"error: {e}")
+        return 2
+    if args.verbose:
+        say(f"route: {len(routes)} net(s) in {time.monotonic() - t0:.2f} s")
+
+    bmp = render(Layout(pl, routes), tiles, nl, spec)
+    out = Path(args.out)
+    out.parent.mkdir(parents=True, exist_ok=True)
+    bmp.save_png(out)
+    report = checker.check(Bitmap.from_png(out), spec, nl)
+
+    types = Counter(c.type for c in nl.cells)
+    say(f"cells:   {len(nl.cells)} (" + ", ".join(f"{t} {n}" for t, n in sorted(types.items())) + ")")
+    say(f"nets:    {len(routes)} routed, {count_crossings(routes, lat.terminals)} crossing(s)")
+    say(f"canvas:  {bmp.w}x{bmp.h} px -> {out}")
+    say(checker.format_report(report))
+    return 0 if report.ok else 1
+
+
+def check_png(args, rest: list[str]) -> int:
+    spec = _load_spec(args)
+    nl = _read_netlist(args.netlist, args.top) if args.netlist else None
+    try:
+        multilayer = is_multilayer_png(args.png)
+    except OSError as e:
+        raise CliError(f"cannot read {args.png}: {e}")
+    if multilayer:
+        say(f"error: {args.png}: {MULTILAYER_MSG}")
+        return 1
+    try:
+        return checker.main([args.png] + rest, spec, nl)
+    except ValueError as e:  # a level without test cases and no --netlist
+        raise CliError(str(e))
+
+
+def main(argv: list[str] | None = None) -> int:
+    ap = _parser()
+    args, rest = ap.parse_known_args(argv)
+    if args.cmd == "build" and rest:
+        ap.error("unrecognized arguments: " + " ".join(rest))
+    try:
+        return build(args) if args.cmd == "build" else check_png(args, rest)
+    except CliError as e:
+        say(f"error: {e}")
+        return 1
+
+
+if __name__ == "__main__":
+    sys.exit(main())
