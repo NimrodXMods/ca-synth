@@ -13,8 +13,11 @@ environment facts. `CLAUDE.md` holds only Claude Code-specific notes and imports
 A Verilog → Circuit Artist (CA) flow. CA "hardware" is a PNG: black = no wire, any other color = wire. Simulation
 behavior comes only from pixel adjacency (connect vs. cross) and a fixed NAND primitive.
 
-**Source of truth for CA rules:** https://github.com/lets-all-be-stupid-forever/circuit-artist (a read-only clone is
-expected at `R:\gitrepos\circuit-artist`). The distilled rules with source citations are in
+**Source of truth for CA rules:** https://github.com/lets-all-be-stupid-forever/circuit-artist (clone at
+`R:\gitrepos\circuit-artist`; since 2026-12-07 it is the user's fork working copy: `origin` =
+https://github.com/NimrodXMods/circuit-artist, `upstream` = the original; the headless CLI is developed there on
+a branch, to be offered upstream as a PR (the user, 2026-12-07). Treat its `main` as the rules reference; don't edit it
+from ca-synth work). The distilled rules with source citations are in
 `docs/research/ca-rules.md` — read it before touching anything that emits pixels.
 Player-side references (the user's own CA guides, and the Workshop with larger designs as PNGs; the user, 2026-12-07):
 https://steamcommunity.com/sharedfiles/filedetails/?id=3737821179,
