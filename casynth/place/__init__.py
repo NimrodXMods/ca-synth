@@ -19,4 +19,8 @@ class PlaceParams:
 from casynth.place.grid import SiteGrid  # noqa: E402
 from casynth.place.initial import initial_placement, to_placement  # noqa: E402
 
-__all__ = ["Assignment", "PlaceParams", "SiteGrid", "initial_placement", "to_placement"]
+from casynth.place.rows import (RowPlan, cell_sizes, initial_rows, pack,  # noqa: E402
+                               rows_to_placement, target_width)
+
+__all__ = ["Assignment", "PlaceParams", "SiteGrid", "initial_placement", "to_placement", "RowPlan", "cell_sizes", "initial_rows", "pack",
+           "rows_to_placement", "target_width"]

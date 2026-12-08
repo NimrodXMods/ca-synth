@@ -1,5 +1,7 @@
 """Initial placement: columns by logic depth, rows by the mean row of the drivers."""
 
+from collections import Counter
+
 from casynth.common.celltypes import CELL_TYPES
 from casynth.common.geometry import transformed_size
 from casynth.common.layout import PIN_STRIP, PlacedCell, Placement
@@ -54,28 +56,24 @@ def _depths(nl: Netlist) -> dict[str, int]:
     return depth
 
 
-def initial_placement(nl, tiles, spec, params):
-    """Return (SiteGrid, Assignment): cell -> (column, row, orientation 0)."""
+def _depth_order(nl, spec, depth, y0, pitch):
+    """v1's depth columns and within-depth order: cell name -> (column = depth, row index in its column).
 
-    site = _site_size(nl, tiles)
-    depth = _depths(nl)
+    Within a column, cells are sorted by the mean row of their drivers (or of the level input pin driving the
+    net, converted to rows with y0 and pitch), so wires tend to run straight.
+    """
     ncols = max(depth.values(), default=-1) + 1
     columns: list[list] = [[] for _ in range(ncols)]
     for cell in nl.cells:
         columns[depth[cell.name]].append(cell)
-    nrows = max((len(c) for c in columns), default=0)
-    grid = SiteGrid(ncols, nrows, site, [params.gutter_px] * ncols, [params.gutter_px] * nrows,
-                    PIN_STRIP + params.gutter_px, params.margin_top_px)
-
-    pitch = site + params.gutter_px
     input_row = {}  # net -> row-equivalent of the circuit input pin driving it
     pins = pin_positions(spec)
     for port, nets in nl.inputs.items():
         for bit, net in enumerate(nets):
             if (port, bit) in pins:
-                input_row.setdefault(net, (pins[(port, bit)][1] - grid.y0) / pitch)
+                input_row.setdefault(net, (pins[(port, bit)][1] - y0) / pitch)
     driver_net = {}
-    assign = {}
+    order = {}
     for c, col in enumerate(columns):
         def key(cell):
             rows = []
@@ -87,10 +85,23 @@ def initial_placement(nl, tiles, spec, params):
                     rows.append(input_row[net])
             return (sum(rows) / len(rows) if rows else 0.0, cell.name)
         for r, cell in enumerate(sorted(col, key=key)):
-            assign[cell.name] = (c, r, 0)
+            order[cell.name] = (c, r)
             for pin in CELL_TYPES[cell.type].outputs:
                 driver_net[cell.pins[pin]] = r
-    return grid, assign
+    return order
+
+
+def initial_placement(nl, tiles, spec, params):
+    """Return (SiteGrid, Assignment): cell -> (column, row, orientation 0)."""
+
+    site = _site_size(nl, tiles)
+    depth = _depths(nl)
+    ncols = max(depth.values(), default=-1) + 1
+    nrows = max(Counter(depth.values()).values(), default=0)
+    grid = SiteGrid(ncols, nrows, site, [params.gutter_px] * ncols, [params.gutter_px] * nrows,
+                    PIN_STRIP + params.gutter_px, params.margin_top_px)
+    order = _depth_order(nl, spec, depth, grid.y0, site + params.gutter_px)
+    return grid, {name: (c, r, 0) for name, (c, r) in order.items()}
 
 
 def to_placement(nl, tiles, spec, grid, assign, params):
