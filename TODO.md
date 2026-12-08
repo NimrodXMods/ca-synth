@@ -4,7 +4,7 @@
 - [x] IO pin layout input: port spec from a level `.lua` or `--ports` (`casynth/portspec`); netlist ports checked.
 - [x] Pixel-rule checker (`casynth/checker`): extract + DRC + vector evaluation; used as the test oracle.
 
-- [ ] ca_cli upstream: draft PR #21 on the original repo (https://github.com/lets-all-be-stupid-forever/circuit-artist/pull/21), head `feat/ca-cli` on the fork; leave the branch there (the user, 2026-12-08). Any ca_cli change goes on `feat/ca-cli` and is pushed to the fork so it shows in the draft PR.
+- [ ] ca_cli upstream: draft PR #21 on the original repo (https://github.com/lets-all-be-stupid-forever/circuit-artist/pull/21), head `feat/ca-cli` on the fork; leave the branch there (the user, 2026-12-08). Any ca_cli change goes on `feat/ca-cli` and is pushed to the fork so it shows in the draft PR. The user is asking the CA dev whether to fold a headless/CLI mode into the main executable and how to separate the graphics calls the sim path still makes (ca_cli opens a window because of them); until that is settled, ca_cli is ca-synth's testing tool and only needs to keep working (the user, 2026-12-08).
 - [x] Real-game check: `check --ca` / `casynth/cagame` run the PNG in CA via `ca_cli`; `tests/test_ca_e2e.py` passes all 10 v1 levels + gates_extra (2026-12-07).
 
 ## Redesign (see docs/research/)
