@@ -10,6 +10,11 @@ from dataclasses import dataclass
 from pathlib import Path
 
 RESULT_PREFIX = "RESULT: "
+DEFAULT_TIMEOUT_SEC = 300.0
+
+
+class CaCliError(Exception):
+    """ca_cli could not be started (missing file, not executable, ...)."""
 
 
 @dataclass(frozen=True)
@@ -35,7 +40,7 @@ def _infer_root(script: Path) -> Path | None:
 
 
 def run_ca_cli(png: Path, script: Path, cli: str | list[str], *, root: Path | None = None,
-               timeout_sec: float = 300.0) -> CaResult:
+               timeout_sec: float = DEFAULT_TIMEOUT_SEC) -> CaResult:
     argv = [cli] if isinstance(cli, str) else list(cli)
     argv += ["--hidden", "--quiet"]
     if root is None:
@@ -50,6 +55,8 @@ def run_ca_cli(png: Path, script: Path, cli: str | list[str], *, root: Path | No
         out = e.stdout.decode("utf-8", "replace") if isinstance(e.stdout, bytes) else (e.stdout or "")
         err = e.stderr.decode("utf-8", "replace") if isinstance(e.stderr, bytes) else (e.stderr or "")
         return CaResult(-1, "TIMEOUT", "", out, err)
+    except OSError as e:
+        raise CaCliError(str(e)) from e
     line = ""
     for ln in p.stdout.splitlines():
         if ln.startswith(RESULT_PREFIX):

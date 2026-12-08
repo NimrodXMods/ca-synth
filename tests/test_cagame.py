@@ -104,5 +104,75 @@ class EnvAndFlagsTest(unittest.TestCase):
         self.assertIn("CASYNTH_CA_CLI is not set", out)
 
 
+class CheckCaTest(unittest.TestCase):
+    """`check --ca` end to end in-process, with the Python checker stubbed to pass and a fake ca_cli."""
+
+    def setUp(self):
+        self._tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self._tmp.cleanup)
+        self.tmp = Path(self._tmp.name)
+
+    def check(self, stdout, code, stderr=""):
+        (self.tmp / "out.txt").write_text(stdout, encoding="utf-8")
+        (self.tmp / "out.txt.code").write_text(str(code))
+        real = run_ca_cli
+
+        def run_fake(png, script, cli, **kw):
+            return real(png, script, self.fake_cli, **kw)
+
+        # like FAKE (replays out.txt, exits with out.txt.code) and also writes `stderr`
+        script = self.tmp / "fake_err.py"
+        script.write_text(FAKE.replace("import json, sys\n", "import json, sys\nsys.stderr.write(%r)\n" % stderr),
+                          encoding="utf-8")
+        self.fake_cli = [sys.executable, str(script), str(self.tmp / "out.txt")]
+        with mock.patch("casynth.__main__._check_python", return_value=0), \
+                mock.patch("casynth.__main__.find_ca_cli", return_value="fake"), \
+                mock.patch("casynth.__main__.run_ca_cli", side_effect=run_fake):
+            return run_main("check", "x.png", "--level", "x.lua", "--ca")
+
+    def test_pass(self):
+        code, out = self.check("RESULT: PASS ticks=3\n", 0)
+        self.assertEqual(code, 0, out)
+        self.assertNotIn("CA|", out)
+
+    def test_verdict_pass_but_exit_nonzero_fails(self):  # C1
+        code, out = self.check("RESULT: PASS ticks=3\n", 1)
+        self.assertEqual(code, 1, out)
+
+    def test_details_printed_when_not_pass(self):  # C2
+        code, out = self.check("FAIL case 3: port y expected 1 got 0\nRESULT: FAIL ticks=9\n", 1,
+                               stderr="WARNING: something\n")
+        self.assertEqual(code, 1, out)
+        self.assertIn("CA| FAIL case 3: port y expected 1 got 0", out)
+        self.assertIn("CA| WARNING: something", out)
+        self.assertLess(out.index("CA| FAIL case 3"), out.index("CA: RESULT: FAIL"))
+        self.assertNotIn("CA| RESULT", out)
+
+    def test_no_result_shows_stderr(self):
+        code, out = self.check("", 64, stderr="error: Circuit Artist assets not found\n")
+        self.assertEqual(code, 1, out)
+        self.assertIn("CA| error: Circuit Artist assets not found", out)
+        self.assertIn("no result (exit 64)", out)
+
+    def test_missing_exe(self):  # C3
+        missing = str(self.tmp / "no_such_ca_cli.exe")
+        with mock.patch("casynth.__main__._check_python", return_value=0), \
+                mock.patch.dict(os.environ, {"CASYNTH_CA_CLI": missing}):
+            code, out = run_main("check", "x.png", "--level", "x.lua", "--ca")
+        self.assertEqual(code, 1, out)
+        self.assertIn("cannot run CASYNTH_CA_CLI " + missing, out)
+        self.assertNotIn("Traceback", out)
+
+    def test_timeout_message(self):  # C4
+        from casynth.cagame import CaResult
+        with mock.patch("casynth.__main__._check_python", return_value=0), \
+                mock.patch("casynth.__main__.find_ca_cli", return_value="x"), \
+                mock.patch("casynth.__main__.run_ca_cli", return_value=CaResult(-1, "TIMEOUT", "", "", "")):
+            code, out = run_main("check", "x.png", "--level", "x.lua", "--ca")
+        self.assertEqual(code, 1, out)
+        self.assertIn("CA: timed out after 300 s", out)
+        self.assertNotIn("no result", out)
+
+
 if __name__ == "__main__":
     unittest.main()

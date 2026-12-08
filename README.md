@@ -66,7 +66,7 @@ and checks it. `--ports "a:in:1,b:in:1,sum:out:1"` gives the ports in declaratio
 `check <png> (--level | --ports) [--netlist <json>] [--top NAME] [--vectors N] [--seed N]` verifies an existing PNG. Exit codes: 0 pass, 1 bad input or
 failed check, 2 routing did not converge.
 
-`check ... --ca [--ca-root DIR]` additionally runs the PNG in the real Circuit Artist simulator through the fork's headless `ca_cli` (`casynth/cagame`; set `CASYNTH_CA_CLI` to its path; needs a desktop session; `--root` is inferred when the level sits under a `default_mod` directory, otherwise give `--ca-root`). Exit 0 only if both the Python checker and the game pass.
+`check ... --ca [--ca-root DIR]` additionally runs the PNG in the real Circuit Artist simulator through the fork's `ca_cli` (it opens a small window; `--hidden` just hides it) (`casynth/cagame`; set `CASYNTH_CA_CLI` to its path; needs a desktop session; `--root` is inferred when the level sits under a `default_mod` directory, otherwise give `--ca-root`). Exit 0 only if both the Python checker and the game pass.
 
 Tests: `python -m unittest discover -s tests -t . -v` (tests needing yosys or the CA clone skip when yosys is neither at `CASYNTH_YOSYS` nor on `PATH`, or the CA clone is missing).
 

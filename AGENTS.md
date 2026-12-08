@@ -15,7 +15,7 @@ behavior comes only from pixel adjacency (connect vs. cross) and a fixed NAND pr
 
 **Source of truth for CA rules:** https://github.com/lets-all-be-stupid-forever/circuit-artist (clone at
 `R:\gitrepos\circuit-artist`; since 2026-12-07 it is the user's fork working copy: `origin` =
-https://github.com/NimrodXMods/circuit-artist, `upstream` = the original; the headless CLI is developed there on
+https://github.com/NimrodXMods/circuit-artist, `upstream` = the original; the `ca_cli` runner is developed there on
 a branch, to be offered upstream as a PR (the user, 2026-12-07). Treat its `main` as the rules reference; don't edit it
 from ca-synth work). The distilled rules with source citations are in
 `docs/research/ca-rules.md` — read it before touching anything that emits pixels.
@@ -71,8 +71,9 @@ cell).
 **CA fork worktree (`ca_cli`, in progress):** `R:\gitrepos\circuit-artist-cli`, branch `feat/ca-cli` (pushed to the fork as `feat/ca-cli`; from the fork's
 `origin/main`; the clone at `R:\gitrepos\circuit-artist` stays on `main` as the rules reference). Build (PowerShell;
 works on the unmodified game too, ~4 min cold):
-`cmd /c '"C:\Program Files\Microsoft Visual Studio\18\Community\VC\Auxiliary\Build\vcvars64.bat" >nul && cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=RelWithDebInfo && cmake --build build'`;
-tests: same prefix, then `ctest --test-dir build --output-on-failure`. Outputs: `build\ca.exe`, `build\ca_cli.exe`.
+`cmd /c '"C:\Program Files\Microsoft Visual Studio\18\Community\VC\Auxiliary\Build\vcvars64.bat" >nul && cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=RelWithDebInfo -DCA_CLI_TESTS=ON && cmake --build build'` (`-DCA_CLI_TESTS=ON` is needed to build/register the tests);
+tests: same prefix, then `ctest --test-dir build --output-on-failure` (`-L unit` = no-GL unit tests only, `-LE window` = skip visible-window cases).
+`check --ca` trusts exit code **and** the `RESULT:` line (PASS needs both; anything else prints the CLI output as `CA| ...`). Outputs: `build\ca.exe`, `build\ca_cli.exe`.
 Spec: `docs/superpowers/specs/2026-12-07-ca-cli-design.md`; plan: `docs/superpowers/plans/2026-12-07-ca-cli.md`.
 
 ## Decisions

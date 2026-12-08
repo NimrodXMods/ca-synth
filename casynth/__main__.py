@@ -14,7 +14,7 @@ from pathlib import Path
 
 from PIL import Image
 
-from casynth.cagame import find_ca_cli, run_ca_cli
+from casynth.cagame import DEFAULT_TIMEOUT_SEC, CaCliError, find_ca_cli, run_ca_cli
 from casynth.cells.library import load_library
 from casynth.checker import check as checker
 from casynth.common.bitmap import Bitmap
@@ -224,9 +224,29 @@ def check_png(args) -> int:
     code = _check_python(args)
     if cli is None:
         return code
-    res = run_ca_cli(Path(args.png), Path(args.level), cli, root=Path(args.ca_root) if args.ca_root else None)
-    say(f"CA: {res.result_line}" if res.result_line else f"CA: no result (exit {res.code})")
-    return 0 if code == 0 and res.verdict == "PASS" else 1
+    try:
+        res = run_ca_cli(Path(args.png), Path(args.level), cli, root=Path(args.ca_root) if args.ca_root else None)
+    except CaCliError as e:
+        raise CliError(f"cannot run CASYNTH_CA_CLI {cli}: {e}")
+    passed = res.code == 0 and res.verdict == "PASS"
+    if not passed:
+        _say_ca_details(res)
+    if res.result_line:
+        say(f"CA: {res.result_line}")
+    elif res.verdict == "TIMEOUT" and res.code == -1:
+        say(f"CA: timed out after {DEFAULT_TIMEOUT_SEC:g} s")
+    else:
+        say(f"CA: no result (exit {res.code})")
+    return 0 if code == 0 and passed else 1
+
+
+def _say_ca_details(res) -> None:
+    """Shows what ca_cli printed besides the RESULT line (FAIL cases, Lua errors, stderr), prefixed `CA| `."""
+    enc = getattr(sys.stdout, "encoding", None) or "ascii"
+    lines = [ln for ln in res.stdout.splitlines() if not ln.startswith("RESULT: ")] + res.stderr.splitlines()
+    for ln in lines:
+        if ln.strip():
+            say("CA| " + ln.rstrip().encode(enc, "replace").decode(enc))
 
 
 def _check_python(args) -> int:
