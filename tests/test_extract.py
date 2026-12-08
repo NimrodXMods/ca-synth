@@ -135,6 +135,18 @@ class ExtractTests(unittest.TestCase):
         self.assertNotEqual(c.net_at(1, 1), -1)  # core is not erased
         self.assertEqual(c.nnets, 4)
 
+    def test_pattern_cell_rules(self):
+        # RIGHT box at (1, 1): cell (3, 0) of the box is don't-care, cell (0, 0)
+        # must be black (it is not a neighbour of any core pixel).
+        dont_care = [list(r) for r in RIGHT]
+        dont_care[1][4] = "#"
+        c = extract(Bitmap.from_rows(["".join(r) for r in dont_care]))
+        self.assertEqual([n.orient for n in c.nands], ["right"])
+        must_black = [list(r) for r in RIGHT]
+        must_black[1][1] = "#"
+        c = extract(Bitmap.from_rows(["".join(r) for r in must_black]))
+        self.assertEqual(c.nands, [])
+
     def test_box_may_extend_off_image(self):
         # Pattern cells outside the image read as black; only the sockets
         # must be inside. RIGHT box at (1, -1): its row 0 is off-image.
