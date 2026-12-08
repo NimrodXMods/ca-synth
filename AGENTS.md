@@ -48,6 +48,14 @@ python ca_place_route.py nand_netlist.blif -o circuit.png [--channel N] [-v]
 
 `run.bat` `cd`s to a stale path — see `TODO.md`. No automated tests yet.
 
+**yosys from Python (new flow, `casynth/synth`):** `R:/oss-cad-suite/bin/yosys.exe` started directly (no
+`environment.bat`) dies with exit 0xC0000135 (missing DLL) unless `R:/oss-cad-suite/bin` and `.../lib` are on
+`PATH`; `casynth.synth.run` adds both to the subprocess env, so set only `CASYNTH_YOSYS=R:/oss-cad-suite/bin/yosys.exe`
+and run Python from a plain shell. Its ABC (`&nf`, the default `abc -genlib` script) segfaults on a genlib that lacks
+constant gates or a buffer gate, so `ca_cells.genlib` has `CA_TIE0`/`CA_TIE1` (`Y=CONST0/1`) and `ca_nand.genlib`
+also has `CA_BUF` at area 100 (never chosen). Outputs wired straight to inputs and constants appear as bare nets /
+`"0"`/`"1"` bits in the JSON (no cell).
+
 ## Decisions
 
 - CA IO pins: both input and output pins sit at the upper left of the image, outputs below the inputs; the sim

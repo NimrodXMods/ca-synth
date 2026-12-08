@@ -1,0 +1,635 @@
+{
+  "creator": "Yosys 0.66+115 (git sha1 5d7486115, Release, GNU /usr/bin/x86_64-w64-mingw32-g++ 13.2.1)",
+  "modules": {
+    "top": {
+      "attributes": {
+        "top": "00000000000000000000000000000001",
+        "src": "R:/gitrepos/ca-synth/examples/sevenseg.v:1.1-20.10"
+      },
+      "ports": {
+        "n": {
+          "direction": "input",
+          "bits": [ 2, 3, 4, 5 ]
+        },
+        "top": {
+          "direction": "output",
+          "bits": [ 6 ]
+        },
+        "upper_right": {
+          "direction": "output",
+          "bits": [ 7 ]
+        },
+        "lower_right": {
+          "direction": "output",
+          "bits": [ 8 ]
+        },
+        "bottom": {
+          "direction": "output",
+          "bits": [ 9 ]
+        },
+        "lower_left": {
+          "direction": "output",
+          "bits": [ 10 ]
+        },
+        "upper_left": {
+          "direction": "output",
+          "bits": [ 11 ]
+        },
+        "middle": {
+          "direction": "output",
+          "bits": [ 12 ]
+        }
+      },
+      "cells": {
+        "$abc$182$auto$blifparse.cc:397:parse_blif$183": {
+          "hide_name": 1,
+          "type": "CA_INV",
+          "parameters": {
+          },
+          "attributes": {
+          },
+          "connections": {
+            "A": [ 3 ],
+            "Y": [ 13 ]
+          }
+        },
+        "$abc$182$auto$blifparse.cc:397:parse_blif$184": {
+          "hide_name": 1,
+          "type": "CA_INV",
+          "parameters": {
+          },
+          "attributes": {
+          },
+          "connections": {
+            "A": [ 4 ],
+            "Y": [ 14 ]
+          }
+        },
+        "$abc$182$auto$blifparse.cc:397:parse_blif$185": {
+          "hide_name": 1,
+          "type": "CA_INV",
+          "parameters": {
+          },
+          "attributes": {
+          },
+          "connections": {
+            "A": [ 5 ],
+            "Y": [ 15 ]
+          }
+        },
+        "$abc$182$auto$blifparse.cc:397:parse_blif$186": {
+          "hide_name": 1,
+          "type": "CA_INV",
+          "parameters": {
+          },
+          "attributes": {
+          },
+          "connections": {
+            "A": [ 2 ],
+            "Y": [ 16 ]
+          }
+        },
+        "$abc$182$auto$blifparse.cc:397:parse_blif$187": {
+          "hide_name": 1,
+          "type": "CA_NAND2",
+          "parameters": {
+          },
+          "attributes": {
+          },
+          "connections": {
+            "A": [ 13 ],
+            "B": [ 14 ],
+            "Y": [ 17 ]
+          }
+        },
+        "$abc$182$auto$blifparse.cc:397:parse_blif$188": {
+          "hide_name": 1,
+          "type": "CA_NAND2",
+          "parameters": {
+          },
+          "attributes": {
+          },
+          "connections": {
+            "A": [ 5 ],
+            "B": [ 17 ],
+            "Y": [ 18 ]
+          }
+        },
+        "$abc$182$auto$blifparse.cc:397:parse_blif$189": {
+          "hide_name": 1,
+          "type": "CA_NAND2",
+          "parameters": {
+          },
+          "attributes": {
+          },
+          "connections": {
+            "A": [ 13 ],
+            "B": [ 16 ],
+            "Y": [ 19 ]
+          }
+        },
+        "$abc$182$auto$blifparse.cc:397:parse_blif$190": {
+          "hide_name": 1,
+          "type": "CA_AND2",
+          "parameters": {
+          },
+          "attributes": {
+          },
+          "connections": {
+            "A": [ 15 ],
+            "B": [ 19 ],
+            "Y": [ 20 ]
+          }
+        },
+        "$abc$182$auto$blifparse.cc:397:parse_blif$191": {
+          "hide_name": 1,
+          "type": "CA_NAND2",
+          "parameters": {
+          },
+          "attributes": {
+          },
+          "connections": {
+            "A": [ 15 ],
+            "B": [ 19 ],
+            "Y": [ 21 ]
+          }
+        },
+        "$abc$182$auto$blifparse.cc:397:parse_blif$192": {
+          "hide_name": 1,
+          "type": "CA_NAND2",
+          "parameters": {
+          },
+          "attributes": {
+          },
+          "connections": {
+            "A": [ 3 ],
+            "B": [ 2 ],
+            "Y": [ 22 ]
+          }
+        },
+        "$abc$182$auto$blifparse.cc:397:parse_blif$193": {
+          "hide_name": 1,
+          "type": "CA_NAND2",
+          "parameters": {
+          },
+          "attributes": {
+          },
+          "connections": {
+            "A": [ 13 ],
+            "B": [ 4 ],
+            "Y": [ 23 ]
+          }
+        },
+        "$abc$182$auto$blifparse.cc:397:parse_blif$194": {
+          "hide_name": 1,
+          "type": "CA_NAND2",
+          "parameters": {
+          },
+          "attributes": {
+          },
+          "connections": {
+            "A": [ 4 ],
+            "B": [ 22 ],
+            "Y": [ 24 ]
+          }
+        },
+        "$abc$182$auto$blifparse.cc:397:parse_blif$195": {
+          "hide_name": 1,
+          "type": "CA_INV",
+          "parameters": {
+          },
+          "attributes": {
+          },
+          "connections": {
+            "A": [ 24 ],
+            "Y": [ 25 ]
+          }
+        },
+        "$abc$182$auto$blifparse.cc:397:parse_blif$196": {
+          "hide_name": 1,
+          "type": "CA_NAND2",
+          "parameters": {
+          },
+          "attributes": {
+          },
+          "connections": {
+            "A": [ 20 ],
+            "B": [ 25 ],
+            "Y": [ 26 ]
+          }
+        },
+        "$abc$182$auto$blifparse.cc:397:parse_blif$197": {
+          "hide_name": 1,
+          "type": "CA_AND2",
+          "parameters": {
+          },
+          "attributes": {
+          },
+          "connections": {
+            "A": [ 18 ],
+            "B": [ 26 ],
+            "Y": [ 7 ]
+          }
+        },
+        "$abc$182$auto$blifparse.cc:397:parse_blif$198": {
+          "hide_name": 1,
+          "type": "CA_AND2",
+          "parameters": {
+          },
+          "attributes": {
+          },
+          "connections": {
+            "A": [ 3 ],
+            "B": [ 14 ],
+            "Y": [ 27 ]
+          }
+        },
+        "$abc$182$auto$blifparse.cc:397:parse_blif$199": {
+          "hide_name": 1,
+          "type": "CA_NAND2",
+          "parameters": {
+          },
+          "attributes": {
+          },
+          "connections": {
+            "A": [ 3 ],
+            "B": [ 14 ],
+            "Y": [ 28 ]
+          }
+        },
+        "$abc$182$auto$blifparse.cc:397:parse_blif$200": {
+          "hide_name": 1,
+          "type": "CA_NAND2",
+          "parameters": {
+          },
+          "attributes": {
+          },
+          "connections": {
+            "A": [ 16 ],
+            "B": [ 27 ],
+            "Y": [ 29 ]
+          }
+        },
+        "$abc$182$auto$blifparse.cc:397:parse_blif$201": {
+          "hide_name": 1,
+          "type": "CA_AND2",
+          "parameters": {
+          },
+          "attributes": {
+          },
+          "connections": {
+            "A": [ 18 ],
+            "B": [ 29 ],
+            "Y": [ 8 ]
+          }
+        },
+        "$abc$182$auto$blifparse.cc:397:parse_blif$202": {
+          "hide_name": 1,
+          "type": "CA_AND2",
+          "parameters": {
+          },
+          "attributes": {
+          },
+          "connections": {
+            "A": [ 15 ],
+            "B": [ 28 ],
+            "Y": [ 30 ]
+          }
+        },
+        "$abc$182$auto$blifparse.cc:397:parse_blif$203": {
+          "hide_name": 1,
+          "type": "CA_AND2",
+          "parameters": {
+          },
+          "attributes": {
+          },
+          "connections": {
+            "A": [ 16 ],
+            "B": [ 23 ],
+            "Y": [ 31 ]
+          }
+        },
+        "$abc$182$auto$blifparse.cc:397:parse_blif$204": {
+          "hide_name": 1,
+          "type": "CA_XOR2",
+          "parameters": {
+          },
+          "attributes": {
+          },
+          "connections": {
+            "A": [ 16 ],
+            "B": [ 23 ],
+            "Y": [ 32 ]
+          }
+        },
+        "$abc$182$auto$blifparse.cc:397:parse_blif$205": {
+          "hide_name": 1,
+          "type": "CA_NAND2",
+          "parameters": {
+          },
+          "attributes": {
+          },
+          "connections": {
+            "A": [ 30 ],
+            "B": [ 32 ],
+            "Y": [ 33 ]
+          }
+        },
+        "$abc$182$auto$blifparse.cc:397:parse_blif$206": {
+          "hide_name": 1,
+          "type": "CA_AND2",
+          "parameters": {
+          },
+          "attributes": {
+          },
+          "connections": {
+            "A": [ 18 ],
+            "B": [ 33 ],
+            "Y": [ 9 ]
+          }
+        },
+        "$abc$182$auto$blifparse.cc:397:parse_blif$207": {
+          "hide_name": 1,
+          "type": "CA_AND2",
+          "parameters": {
+          },
+          "attributes": {
+          },
+          "connections": {
+            "A": [ 18 ],
+            "B": [ 31 ],
+            "Y": [ 10 ]
+          }
+        },
+        "$abc$182$auto$blifparse.cc:397:parse_blif$208": {
+          "hide_name": 1,
+          "type": "CA_NAND2",
+          "parameters": {
+          },
+          "attributes": {
+          },
+          "connections": {
+            "A": [ 20 ],
+            "B": [ 24 ],
+            "Y": [ 34 ]
+          }
+        },
+        "$abc$182$auto$blifparse.cc:397:parse_blif$209": {
+          "hide_name": 1,
+          "type": "CA_AND2",
+          "parameters": {
+          },
+          "attributes": {
+          },
+          "connections": {
+            "A": [ 18 ],
+            "B": [ 34 ],
+            "Y": [ 11 ]
+          }
+        },
+        "$abc$182$auto$blifparse.cc:397:parse_blif$210": {
+          "hide_name": 1,
+          "type": "CA_NAND2",
+          "parameters": {
+          },
+          "attributes": {
+          },
+          "connections": {
+            "A": [ 24 ],
+            "B": [ 30 ],
+            "Y": [ 35 ]
+          }
+        },
+        "$abc$182$auto$blifparse.cc:397:parse_blif$211": {
+          "hide_name": 1,
+          "type": "CA_AND2",
+          "parameters": {
+          },
+          "attributes": {
+          },
+          "connections": {
+            "A": [ 18 ],
+            "B": [ 35 ],
+            "Y": [ 12 ]
+          }
+        },
+        "$abc$182$auto$blifparse.cc:397:parse_blif$212": {
+          "hide_name": 1,
+          "type": "CA_XOR2",
+          "parameters": {
+          },
+          "attributes": {
+          },
+          "connections": {
+            "A": [ 17 ],
+            "B": [ 21 ],
+            "Y": [ 6 ]
+          }
+        }
+      },
+      "netnames": {
+        "$abc$182$new_n12": {
+          "hide_name": 1,
+          "bits": [ 13 ],
+          "attributes": {
+          }
+        },
+        "$abc$182$new_n13": {
+          "hide_name": 1,
+          "bits": [ 14 ],
+          "attributes": {
+          }
+        },
+        "$abc$182$new_n14": {
+          "hide_name": 1,
+          "bits": [ 15 ],
+          "attributes": {
+          }
+        },
+        "$abc$182$new_n15": {
+          "hide_name": 1,
+          "bits": [ 16 ],
+          "attributes": {
+          }
+        },
+        "$abc$182$new_n16": {
+          "hide_name": 1,
+          "bits": [ 17 ],
+          "attributes": {
+          }
+        },
+        "$abc$182$new_n17": {
+          "hide_name": 1,
+          "bits": [ 18 ],
+          "attributes": {
+          }
+        },
+        "$abc$182$new_n18": {
+          "hide_name": 1,
+          "bits": [ 19 ],
+          "attributes": {
+          }
+        },
+        "$abc$182$new_n19": {
+          "hide_name": 1,
+          "bits": [ 20 ],
+          "attributes": {
+          }
+        },
+        "$abc$182$new_n20": {
+          "hide_name": 1,
+          "bits": [ 21 ],
+          "attributes": {
+          }
+        },
+        "$abc$182$new_n21": {
+          "hide_name": 1,
+          "bits": [ 22 ],
+          "attributes": {
+          }
+        },
+        "$abc$182$new_n22": {
+          "hide_name": 1,
+          "bits": [ 23 ],
+          "attributes": {
+          }
+        },
+        "$abc$182$new_n23": {
+          "hide_name": 1,
+          "bits": [ 24 ],
+          "attributes": {
+          }
+        },
+        "$abc$182$new_n24": {
+          "hide_name": 1,
+          "bits": [ 25 ],
+          "attributes": {
+          }
+        },
+        "$abc$182$new_n25": {
+          "hide_name": 1,
+          "bits": [ 26 ],
+          "attributes": {
+          }
+        },
+        "$abc$182$new_n27": {
+          "hide_name": 1,
+          "bits": [ 27 ],
+          "attributes": {
+          }
+        },
+        "$abc$182$new_n28": {
+          "hide_name": 1,
+          "bits": [ 28 ],
+          "attributes": {
+          }
+        },
+        "$abc$182$new_n29": {
+          "hide_name": 1,
+          "bits": [ 29 ],
+          "attributes": {
+          }
+        },
+        "$abc$182$new_n31": {
+          "hide_name": 1,
+          "bits": [ 30 ],
+          "attributes": {
+          }
+        },
+        "$abc$182$new_n32": {
+          "hide_name": 1,
+          "bits": [ 31 ],
+          "attributes": {
+          }
+        },
+        "$abc$182$new_n33": {
+          "hide_name": 1,
+          "bits": [ 32 ],
+          "attributes": {
+          }
+        },
+        "$abc$182$new_n34": {
+          "hide_name": 1,
+          "bits": [ 33 ],
+          "attributes": {
+          }
+        },
+        "$abc$182$new_n37": {
+          "hide_name": 1,
+          "bits": [ 34 ],
+          "attributes": {
+          }
+        },
+        "$abc$182$new_n39": {
+          "hide_name": 1,
+          "bits": [ 35 ],
+          "attributes": {
+          }
+        },
+        "bottom": {
+          "hide_name": 0,
+          "bits": [ 9 ],
+          "attributes": {
+            "src": "R:/gitrepos/ca-synth/examples/sevenseg.v:2.19-2.25"
+          }
+        },
+        "lower_left": {
+          "hide_name": 0,
+          "bits": [ 10 ],
+          "attributes": {
+            "src": "R:/gitrepos/ca-synth/examples/sevenseg.v:2.34-2.44"
+          }
+        },
+        "lower_right": {
+          "hide_name": 0,
+          "bits": [ 8 ],
+          "attributes": {
+            "src": "R:/gitrepos/ca-synth/examples/sevenseg.v:1.66-1.77"
+          }
+        },
+        "middle": {
+          "hide_name": 0,
+          "bits": [ 12 ],
+          "attributes": {
+            "src": "R:/gitrepos/ca-synth/examples/sevenseg.v:2.72-2.78"
+          }
+        },
+        "n": {
+          "hide_name": 0,
+          "bits": [ 2, 3, 4, 5 ],
+          "attributes": {
+            "src": "R:/gitrepos/ca-synth/examples/sevenseg.v:1.24-1.25"
+          }
+        },
+        "seg": {
+          "hide_name": 0,
+          "bits": [ 12, 11, 10, 9, 8, 7, 6 ],
+          "attributes": {
+            "src": "R:/gitrepos/ca-synth/examples/sevenseg.v:3.13-3.16"
+          }
+        },
+        "top": {
+          "hide_name": 0,
+          "bits": [ 6 ],
+          "attributes": {
+            "src": "R:/gitrepos/ca-synth/examples/sevenseg.v:1.34-1.37"
+          }
+        },
+        "upper_left": {
+          "hide_name": 0,
+          "bits": [ 11 ],
+          "attributes": {
+            "src": "R:/gitrepos/ca-synth/examples/sevenseg.v:2.53-2.63"
+          }
+        },
+        "upper_right": {
+          "hide_name": 0,
+          "bits": [ 7 ],
+          "attributes": {
+            "src": "R:/gitrepos/ca-synth/examples/sevenseg.v:1.46-1.57"
+          }
+        }
+      }
+    }
+  }
+}

@@ -1,0 +1,6 @@
+read_verilog {verilog}
+hierarchy -check -top {top}
+synth -flatten -top {top}
+abc -genlib {genlib}
+opt_clean
+write_json {json}

@@ -1,0 +1,155 @@
+{
+  "creator": "Yosys 0.66+115 (git sha1 5d7486115, Release, GNU /usr/bin/x86_64-w64-mingw32-g++ 13.2.1)",
+  "modules": {
+    "top": {
+      "attributes": {
+        "top": "00000000000000000000000000000001",
+        "src": "R:/gitrepos/ca-synth/examples/fulladder.v:1.1-4.10"
+      },
+      "ports": {
+        "cin": {
+          "direction": "input",
+          "bits": [ 2 ]
+        },
+        "a": {
+          "direction": "input",
+          "bits": [ 3 ]
+        },
+        "b": {
+          "direction": "input",
+          "bits": [ 4 ]
+        },
+        "sum_a_b": {
+          "direction": "output",
+          "bits": [ 5 ]
+        },
+        "carry_out": {
+          "direction": "output",
+          "bits": [ 6 ]
+        }
+      },
+      "cells": {
+        "$abc$89$auto$blifparse.cc:397:parse_blif$90": {
+          "hide_name": 1,
+          "type": "CA_NAND2",
+          "parameters": {
+          },
+          "attributes": {
+          },
+          "connections": {
+            "A": [ 3 ],
+            "B": [ 4 ],
+            "Y": [ 7 ]
+          }
+        },
+        "$abc$89$auto$blifparse.cc:397:parse_blif$91": {
+          "hide_name": 1,
+          "type": "CA_XOR2",
+          "parameters": {
+          },
+          "attributes": {
+          },
+          "connections": {
+            "A": [ 3 ],
+            "B": [ 4 ],
+            "Y": [ 8 ]
+          }
+        },
+        "$abc$89$auto$blifparse.cc:397:parse_blif$92": {
+          "hide_name": 1,
+          "type": "CA_NAND2",
+          "parameters": {
+          },
+          "attributes": {
+          },
+          "connections": {
+            "A": [ 2 ],
+            "B": [ 8 ],
+            "Y": [ 9 ]
+          }
+        },
+        "$abc$89$auto$blifparse.cc:397:parse_blif$93": {
+          "hide_name": 1,
+          "type": "CA_XOR2",
+          "parameters": {
+          },
+          "attributes": {
+          },
+          "connections": {
+            "A": [ 2 ],
+            "B": [ 8 ],
+            "Y": [ 5 ]
+          }
+        },
+        "$abc$89$auto$blifparse.cc:397:parse_blif$94": {
+          "hide_name": 1,
+          "type": "CA_NAND2",
+          "parameters": {
+          },
+          "attributes": {
+          },
+          "connections": {
+            "A": [ 7 ],
+            "B": [ 9 ],
+            "Y": [ 6 ]
+          }
+        }
+      },
+      "netnames": {
+        "$abc$89$new_n6": {
+          "hide_name": 1,
+          "bits": [ 7 ],
+          "attributes": {
+          }
+        },
+        "$abc$89$new_n7": {
+          "hide_name": 1,
+          "bits": [ 8 ],
+          "attributes": {
+          }
+        },
+        "$abc$89$new_n8": {
+          "hide_name": 1,
+          "bits": [ 9 ],
+          "attributes": {
+          }
+        },
+        "a": {
+          "hide_name": 0,
+          "bits": [ 3 ],
+          "attributes": {
+            "src": "R:/gitrepos/ca-synth/examples/fulladder.v:1.29-1.30"
+          }
+        },
+        "b": {
+          "hide_name": 0,
+          "bits": [ 4 ],
+          "attributes": {
+            "src": "R:/gitrepos/ca-synth/examples/fulladder.v:1.38-1.39"
+          }
+        },
+        "carry_out": {
+          "hide_name": 0,
+          "bits": [ 6 ],
+          "attributes": {
+            "src": "R:/gitrepos/ca-synth/examples/fulladder.v:1.64-1.73"
+          }
+        },
+        "cin": {
+          "hide_name": 0,
+          "bits": [ 2 ],
+          "attributes": {
+            "src": "R:/gitrepos/ca-synth/examples/fulladder.v:1.18-1.21"
+          }
+        },
+        "sum_a_b": {
+          "hide_name": 0,
+          "bits": [ 5 ],
+          "attributes": {
+            "src": "R:/gitrepos/ca-synth/examples/fulladder.v:1.48-1.55"
+          }
+        }
+      }
+    }
+  }
+}

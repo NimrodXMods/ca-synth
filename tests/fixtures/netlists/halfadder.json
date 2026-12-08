@@ -1,0 +1,87 @@
+{
+  "creator": "Yosys 0.66+115 (git sha1 5d7486115, Release, GNU /usr/bin/x86_64-w64-mingw32-g++ 13.2.1)",
+  "modules": {
+    "top": {
+      "attributes": {
+        "top": "00000000000000000000000000000001",
+        "src": "R:/gitrepos/ca-synth/examples/halfadder.v:1.1-4.10"
+      },
+      "ports": {
+        "a": {
+          "direction": "input",
+          "bits": [ 2 ]
+        },
+        "b": {
+          "direction": "input",
+          "bits": [ 3 ]
+        },
+        "sum_a_b": {
+          "direction": "output",
+          "bits": [ 4 ]
+        },
+        "carry": {
+          "direction": "output",
+          "bits": [ 5 ]
+        }
+      },
+      "cells": {
+        "$abc$79$auto$blifparse.cc:397:parse_blif$80": {
+          "hide_name": 1,
+          "type": "CA_AND2",
+          "parameters": {
+          },
+          "attributes": {
+          },
+          "connections": {
+            "A": [ 2 ],
+            "B": [ 3 ],
+            "Y": [ 5 ]
+          }
+        },
+        "$abc$79$auto$blifparse.cc:397:parse_blif$81": {
+          "hide_name": 1,
+          "type": "CA_XOR2",
+          "parameters": {
+          },
+          "attributes": {
+          },
+          "connections": {
+            "A": [ 2 ],
+            "B": [ 3 ],
+            "Y": [ 4 ]
+          }
+        }
+      },
+      "netnames": {
+        "a": {
+          "hide_name": 0,
+          "bits": [ 2 ],
+          "attributes": {
+            "src": "R:/gitrepos/ca-synth/examples/halfadder.v:1.18-1.19"
+          }
+        },
+        "b": {
+          "hide_name": 0,
+          "bits": [ 3 ],
+          "attributes": {
+            "src": "R:/gitrepos/ca-synth/examples/halfadder.v:1.27-1.28"
+          }
+        },
+        "carry": {
+          "hide_name": 0,
+          "bits": [ 5 ],
+          "attributes": {
+            "src": "R:/gitrepos/ca-synth/examples/halfadder.v:1.53-1.58"
+          }
+        },
+        "sum_a_b": {
+          "hide_name": 0,
+          "bits": [ 4 ],
+          "attributes": {
+            "src": "R:/gitrepos/ca-synth/examples/halfadder.v:1.37-1.44"
+          }
+        }
+      }
+    }
+  }
+}
