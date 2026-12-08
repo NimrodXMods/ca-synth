@@ -55,7 +55,7 @@ python -m unittest discover -s tests -t . -v
 python -m casynth check out\halfadder.png --level L --ca [--ca-root <CA>/assets/default_mod]   (real game via ca_cli; needs CASYNTH_CA_CLI)
 ```
 
-Env vars: `CASYNTH_CA_CLI` (path to the fork's `ca_cli` exe, e.g. `R:/gitrepos/circuit-artist-cli/build/ca_cli.exe`; enables `check --ca` and `tests/test_ca_e2e.py`, which run the real game simulator and need a desktop session; scripts outside the game's assets that `Import "shared/..."` need `--ca-root <CA>/assets/default_mod`), `CASYNTH_YOSYS` (yosys exe; falls back to `yosys` on PATH), `CASYNTH_CA_REPO` (used by the tests to locate the CA clone, default `../circuit-artist`; the CLI itself takes `--level` paths).
+Env vars: `CASYNTH_CA_CLI` (path to the fork's `ca_cli` exe, e.g. `R:/gitrepos/circuit-artist-cli/build/ca_cli.exe`; enables `check --ca` and `tests/test_ca_e2e.py`, which run the real game simulator and need a desktop session; `run_ca_cli` passes `--root` automatically when the level script sits under a `default_mod` directory (e.g. the CA clone's kernels); scripts elsewhere that `Import "shared/..."` need `--ca-root <CA>/assets/default_mod`), `CASYNTH_YOSYS` (yosys exe; falls back to `yosys` on PATH), `CASYNTH_CA_REPO` (used by the tests to locate the CA clone, default `../circuit-artist`; the CLI itself takes `--level` paths).
 Also `--top NAME` (default `top`) on both commands; `check` takes `--vectors N` (default 256, random vectors beyond 16 input bits) and `--seed N`.
 `build` exits 0 on a passing final check, 1 on bad input/port mismatch/failed check, 2 if routing didn't converge.
 `out/` is git-ignored.

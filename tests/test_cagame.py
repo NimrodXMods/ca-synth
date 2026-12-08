@@ -55,6 +55,27 @@ class RunnerTest(unittest.TestCase):
         self.assertEqual(a[:4], ["--hidden", "--quiet", "--root", "D"])
         self.assertLess(a.index(str(self.tmp / "l.lua")), a.index(str(self.tmp / "d.png")))
 
+    def test_root_inferred_from_default_mod_ancestor(self):
+        script = self.tmp / "x" / "default_mod" / "levels" / "kernels" / "k.lua"
+        (self.tmp / "out.txt").write_text("RESULT: PASS\n", encoding="utf-8")
+        (self.tmp / "out.txt.code").write_text("0")
+        run_ca_cli(self.tmp / "d.png", script, self.cli)
+        a = self.argv()
+        self.assertEqual(a[2:4], ["--root", str(self.tmp / "x" / "default_mod")])
+
+    def test_no_root_when_script_elsewhere(self):
+        self.run_fake("RESULT: PASS\n", 0)
+        self.assertNotIn("--root", self.argv())
+
+    def test_explicit_root_wins_over_inferred(self):
+        script = self.tmp / "x" / "default_mod" / "levels" / "k.lua"
+        (self.tmp / "out.txt").write_text("RESULT: PASS\n", encoding="utf-8")
+        (self.tmp / "out.txt.code").write_text("0")
+        run_ca_cli(self.tmp / "d.png", script, self.cli, root=Path("D"))
+        a = self.argv()
+        self.assertEqual(a[2:4], ["--root", "D"])
+        self.assertEqual(a.count("--root"), 1)
+
     def test_timeout(self):
         (self.tmp / "slow.py").write_text("import time; time.sleep(30)", encoding="utf-8")
         r = run_ca_cli(self.tmp / "d.png", self.tmp / "l.lua", [sys.executable, str(self.tmp / "slow.py")],

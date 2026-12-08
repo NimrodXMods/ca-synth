@@ -26,10 +26,20 @@ def find_ca_cli() -> str | None:
     return os.environ.get("CASYNTH_CA_CLI") or None
 
 
+def _infer_root(script: Path) -> Path | None:
+    """Nearest ancestor directory of the script named default_mod (case-insensitive), else None."""
+    for d in Path(script).absolute().parents:
+        if d.name.lower() == "default_mod":
+            return d
+    return None
+
+
 def run_ca_cli(png: Path, script: Path, cli: str | list[str], *, root: Path | None = None,
                timeout_sec: float = 300.0) -> CaResult:
     argv = [cli] if isinstance(cli, str) else list(cli)
     argv += ["--hidden", "--quiet"]
+    if root is None:
+        root = _infer_root(script)
     if root is not None:
         argv += ["--root", str(root)]
     argv += [str(script), str(png)]

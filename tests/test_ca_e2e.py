@@ -26,7 +26,7 @@ class CaGameTest(unittest.TestCase):
                 code, out = run_main("build", ROOT / "examples" / (name + ".v"), "--level", level,
                                      "--netlist", FIX / (name + ".json"), "-o", png)
                 self.assertEqual(code, 0, out)
-                r = run_ca_cli(png, level, CLI, root=CA_MOD)
+                r = run_ca_cli(png, level, CLI)
                 self.assertEqual(r.verdict, "PASS", r.stdout + r.stderr)
 
     def test_gates_extra_passes_in_game(self):
