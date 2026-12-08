@@ -44,7 +44,7 @@ All 10 v1 levels pass in CA on the current tiles (redrawn in a690ef9, Task 14b) 
       checked manually in CA (the user, 2026-12-07)
 
 ## v2 manual acceptance (pending the user's in-game check)
-Built on branch `v2` with `python -m casynth build examples/<level>.v --level <kernels>/<level>.lua -o out/<level>.png`;
+Built on branch `v2` (merged into `main`, 2026-12-08) with `python -m casynth build examples/<level>.v --level <kernels>/<level>.lua -o out/<level>.png`;
 every one already passes in the game via `ca_cli` (`CA: RESULT: PASS`). Load each `out/<level>.png` on its level in
 CA and record level, commit and result.
 - [ ] latch_door (CA_RSLATCH from a plain set/reset `always @*`)

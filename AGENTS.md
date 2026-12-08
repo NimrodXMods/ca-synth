@@ -25,15 +25,15 @@ https://steamcommunity.com/sharedfiles/filedetails/?id=3737071077,
 https://steamcommunity.com/app/3139580/workshop/.
 
 **Status: v2 flow works** (`casynth` package; the pre-redesign experiment `ca_place_route.py` was removed in v1).
-All 10 v1 kernel levels pass in CA (the user, 2026-12-07); see `TODO.md` for level, commit and result. v2 (branch
-`v2`) adds row placement and sequential cells: the 9 memory-chapter levels (`latch_door` ... `npu1`) pass in the game
-via `ca_cli`; the user's own in-game check is pending (`TODO.md`). Background in `docs/research/`:
+All 10 v1 kernel levels pass in CA (the user, 2026-12-07); see `TODO.md` for level, commit and result. v2 (merged
+into `main` 2026-12-08; `v1-flow` keeps the v1 snapshot) adds row placement and sequential cells: the 9 memory-chapter
+levels (`latch_door` ... `npu1`) pass in the game via `ca_cli`; the user's own in-game check is pending (`TODO.md`). Background in `docs/research/`:
 - `ca-rules.md` - wire/crossing/NAND/IO-pin/sim rules, and the bugs found in the old `ca_place_route.py`.
 - `cell-library.md` - cell-type decision (NAND2 base + small macro library + sequential tiles).
 - `pnr-algorithms.md` - placement/routing survey. Reference PnR code is shallow-cloned at `R:\gitrepos\pnr-refs\`.
 
 The specs are `docs/superpowers/specs/2026-12-07-ca-synth-v1-design.md` and `2026-12-08-ca-synth-v2-design.md`
-(row placement, sequential cells); the archived plan `docs/plans/2026-12-ca-synth-v1.md`.
+(row placement, sequential cells); the archived plans `docs/plans/2026-12-ca-synth-v1.md` and `2026-12-ca-synth-v2.md`.
 Open work is in `TODO.md`; upstream tool bugs in `BUGS.md`.
 
 ## Pipeline
