@@ -8,8 +8,8 @@ class SiteGrid:
     ncols: int
     nrows: int
     site: int  # side of one (square) site in pixels, even
-    col_gap: list[int]  # gap in pixels after each column, even
-    row_gap: list[int]  # gap in pixels after each row, even
+    col_gap: list[int]  # gap in pixels after each column, even; the last one: see to_placement
+    row_gap: list[int]  # gap in pixels after each row, even; the last one: see to_placement
     x0: int  # pixel x of column 0
     y0: int  # pixel y of row 0
 

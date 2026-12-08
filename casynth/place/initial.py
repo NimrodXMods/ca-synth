@@ -82,7 +82,11 @@ def initial_placement(nl, tiles, spec, params):
 
 
 def to_placement(nl, tiles, spec, grid, assign, params):
-    """Pixel Placement covering all tiles, the right gutter, the bottom margin and every level pin."""
+    """Pixel Placement covering all tiles, the right gutter, the bottom margin and every level pin.
+
+    The gap after the last column / row starts at gutter_px; whatever it holds beyond that is added to the
+    canvas width / height (that is how widen gives the east and south bands more room).
+    """
     cells = {}
     right = bottom = 0
     types = {c.name: c.type for c in nl.cells}
@@ -97,4 +101,7 @@ def to_placement(nl, tiles, spec, grid, assign, params):
     pins = pin_positions(spec)
     if pins:
         height = max(height, max(y for _, y in pins.values()) + 2)
+    # trailing gaps grown past the gutter (by widen) extend the right gutter / bottom margin
+    width += max(0, grid.col_gap[-1] - params.gutter_px) if grid.col_gap else 0
+    height += max(0, grid.row_gap[-1] - params.gutter_px) if grid.row_gap else 0
     return Placement(cells, width, height)

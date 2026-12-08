@@ -132,9 +132,23 @@ class WidenTest(unittest.TestCase):
         self.assertEqual((g.x0, g.y0), (20, 20))
         self.assertEqual((g.col_gap, g.row_gap), (self.grid.col_gap, self.grid.row_gap))
 
-    def test_widen_after_last_site_grows_last_inner_gap(self):
-        g = widen(self.grid, [(60, 40)])  # pixel (120, 80): right of column 2 and below row 1
-        self.assertEqual((g.col_gap, g.row_gap), ([6, 12, 8], [6, 8]))
+    def test_widen_after_last_site_grows_trailing_gap(self):
+        g = widen(self.grid, [(60, 40)])  # pixel (120, 80): east of column 2 and south of row 1
+        self.assertEqual((g.col_gap, g.row_gap), ([6, 8, 12], [2, 12]))
+
+    def test_widen_south_and_east_grow_the_canvas(self):
+        tiles, params = load_library(), PlaceParams()
+        nl, spec = load("adder4bit")
+        grid, assign = initial_placement(nl, tiles, spec, params)
+        pl = to_placement(nl, tiles, spec, grid, assign, params)
+        south = widen(grid, [(grid.x0 // 2, (pl.height - 2) // 2)])  # bottom margin, left of the cells
+        self.assertEqual(south.row_gap[-1], grid.row_gap[-1] + 4)
+        pl_s = to_placement(nl, tiles, spec, south, assign, params)
+        self.assertEqual(pl_s.height, pl.height + 4)
+        self.assertEqual({n: c.y for n, c in pl_s.cells.items()}, {n: c.y for n, c in pl.cells.items()})
+        east = widen(grid, [((pl.width - 2) // 2, 20)])  # right gutter, beside row 0
+        self.assertEqual(east.col_gap[-1], grid.col_gap[-1] + 4)
+        self.assertEqual(to_placement(nl, tiles, spec, east, assign, params).width, pl.width + 4)
 
 
 if __name__ == "__main__":
