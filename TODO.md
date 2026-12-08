@@ -51,5 +51,20 @@ All 10 v1 levels pass in CA on the current tiles (redrawn in a690ef9, Task 14b) 
       orientations. (Deferred minors from the v1 reviews, 2026-12-07; the strict anneal cost decrease on adder4bit
       and the incremental-vs-full cost check are in `tests/test_place.py` since v2 Task 3.)
 
+## v3 direction: datapath macros (the user, 2026-12-08)
+Idea: keep word-level structure instead of flattening it to gates, and build it from abutting bit-slices, the way
+the user lays out CA designs by hand (copy-paste cells that line up so their wires connect at the edges).
+Terms: abutment, bit-slice, parameterized cell / module generator (memory compiler is the classic case), hard macro,
+datapath (structured) placement, bus routing.
+- [ ] Bit-slice tiles: the user already has abuttable artwork; copy each slice into its own PNG and convert it to a
+  `.tile` (needs a PNG -> tile converter and a tile notion of edge pins that must line up with the next slice).
+- [ ] Keep structure in synthesis: pass yosys word-level cells (`$add`/`$alu`, n-bit `$dff` groups, `$mux` of width
+  n) through as macros instead of letting `synth` flatten them (like v2's named CA primitives).
+- [ ] Module generator: given n, tile a slice tile into an n-bit macro (carry/chain pins connected by abutment).
+- [ ] Macro-first placement: place the few large macros first with bus pins facing each other; anneal only the glue
+  logic around them.
+- [ ] Bus routing: reserve bus-width corridors between macros (e.g. an 8-bit bus = 17 px with 2-px pitch) and route
+  the bits as a bundle.
+
 ## Cleanup
 - [x] Old experiment removed (`ca_place_route.py`, `synth.ys`, `NAND2.genlib`, `run.bat`, ...).
