@@ -2,36 +2,14 @@
   "version": "2.0.0",
   "tasks": [
     {
-      "label": "Synthesize NAND netlist",
+      "label": "Unit tests",
       "type": "shell",
-      "command": "cmd",
-      "args": [
-        "/c",
-        "call R:\\oss-cad-suite\\environment.bat && yosys synth.ys"
-      ],
+      "command": "python",
+      "args": ["-m", "unittest", "discover", "-s", "tests", "-t", ".", "-v"],
       "options": {
-        "cwd": "${workspaceFolder}"
-      },
-      "group": {
-        "kind": "build",
-        "isDefault": true
-      },
-      "presentation": {
-        "reveal": "always",
-        "panel": "shared",
-        "focus": false
-      },
-      "problemMatcher": []
-    },
-    {
-      "label": "Simulate tb_top",
-      "type": "shell",
-      "command": "cmd",
-      "args": [
-        "/c",
-        "call R:\\oss-cad-suite\\environment.bat && iverilog -o tb_top.vvp -s tb_top design.v && vvp tb_top.vvp"
-      ],
-      "options": {
+        "env": {
+          "CASYNTH_YOSYS": "R:/oss-cad-suite/bin/yosys.exe"
+        },
         "cwd": "${workspaceFolder}"
       },
       "group": {
@@ -46,15 +24,23 @@
       "problemMatcher": []
     },
     {
-      "label": "Clean build artifacts",
+      "label": "Build halfadder example",
       "type": "shell",
-      "command": "cmd",
+      "command": "python",
       "args": [
-        "/c",
-        "del /q nand_netlist*.v nand_netlist*.blif nand_netlist*.json yosys.log synth*.log 2>nul & echo Clean complete."
+        "-m", "casynth", "build", "examples/halfadder.v",
+        "--level", "${workspaceFolder}/../circuit-artist/assets/default_mod/levels/kernels/halfadder.lua",
+        "-o", "out/halfadder.png", "-v"
       ],
       "options": {
+        "env": {
+          "CASYNTH_YOSYS": "R:/oss-cad-suite/bin/yosys.exe"
+        },
         "cwd": "${workspaceFolder}"
+      },
+      "group": {
+        "kind": "build",
+        "isDefault": true
       },
       "presentation": {
         "reveal": "always",

@@ -170,7 +170,7 @@ is unchecked, but if it is wire it merges A and B into one net by normal 4-conne
   whose max delay exceeds `SIM_MAX_WIRE_DELAY = 6000` gets STATUS_TOOSLOW (common.h:14,
   sim.c:625-634) -> long/high-fanout nets must be split/buffered.
 
-## 5. Comparison with ca-synth:ca_place_route.py
+## 5. Comparison with ca-synth:ca_place_route.py (removed in v1)
 
 The stamp grids (ca-synth:ca_place_route.py:117-160) were checked cell by cell against pd_list.
 

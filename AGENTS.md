@@ -21,44 +21,48 @@ https://steamcommunity.com/sharedfiles/filedetails/?id=3737821179,
 https://steamcommunity.com/sharedfiles/filedetails/?id=3737071077,
 https://steamcommunity.com/app/3139580/workshop/.
 
-**Status: broken, being redesigned.** Research for the redesign is in `docs/research/`:
-- `ca-rules.md` — wire/crossing/NAND/IO-pin/sim rules, and the bugs found in `ca_place_route.py`.
-- `cell-library.md` — cell-type decision (NAND2 base + small macro library + sequential tiles).
-- `pnr-algorithms.md` — placement/routing survey and recommended approach. Reference PnR code is shallow-cloned
-  at `R:\gitrepos\pnr-refs\` (nextpnr, qrouter, graywolf).
+**Status: v1 flow works** (`casynth` package; the pre-redesign experiment `ca_place_route.py` was removed in v1).
+halfadder is accepted in CA; the other 9 kernel levels (fulladder, adder4bit, decoder1, decoder2, decoder_2bit,
+sevenseg, shift1, shift2, barrel1) await manual acceptance, see `TODO.md`. Background in `docs/research/`:
+- `ca-rules.md` - wire/crossing/NAND/IO-pin/sim rules, and the bugs found in the old `ca_place_route.py`.
+- `cell-library.md` - cell-type decision (NAND2 base + small macro library + sequential tiles).
+- `pnr-algorithms.md` - placement/routing survey. Reference PnR code is shallow-cloned at `R:\gitrepos\pnr-refs\`.
 
+The spec is `docs/superpowers/specs/2026-12-07-ca-synth-v1-design.md`; the archived plan `docs/plans/2026-12-ca-synth-v1.md`.
 Open work is in `TODO.md`; upstream tool bugs in `BUGS.md`.
 
-## Current pipeline (pre-redesign)
+## Pipeline
 
-1. **Synthesis (yosys)** — `synth.ys`: reads `design.v` (top `top`, a half adder), `synth`,
-   `abc -genlib NAND2.genlib`, then `techmap -map inv_to_nand.v` folds `inv` into `NAND2(a,a)`, flattens, writes
-   `nand_netlist.{v,blif,json}`. Expected `stat`: 7 NAND2, 0 inverters. `not_to_nand.v` is an unused alternative
-   techmap.
-2. **Place & route** — `ca_place_route.py` (BLIF → PNG): `BlifParser` → `Placer` → `RouteEngine` (`MazeRouter` etc.)
-   → `Canvas` stamping `GateStamp`s; `CaPlaceRoute` orchestrates.
-
-`nand_netlist.*` and `tb_top.vvp` are generated artifacts.
+`python -m casynth build|check` (`casynth/__main__.py`, the only module importing several components). Stages:
+`portspec` (level `.lua` / `--ports` -> ports + pin pixels) -> `synth` (yosys + ABC with `ca_cells.genlib`, or
+`ca_nand.genlib` for `--nand-only`; reads `write_json`) -> `cells` (tiles in `cells/*.tile`) -> `place` (logic-depth
+initial placement + simulated annealing) -> `route` (2-px lattice, A*, PathFinder with crossings as vias,
+inputs-north/outputs-south bias; widen + refine on failure) -> `render` (RGBA PNG) -> `checker` (extract + DRC +
+vector evaluation). `common/` holds shared types. Examples are in `examples/*.v` (the 10 v1 levels, top module `top`);
+`tests/fixtures/netlists/` has pre-synthesized JSON so tests don't need yosys.
 
 ## Commands
 
-Requires OSS CAD Suite (on this machine: `R:\oss-cad-suite\environment.bat`) and Pillow.
+Requires Python 3.10+ and Pillow; yosys via OSS CAD Suite for synthesis.
 
 ```bat
-call R:\oss-cad-suite\environment.bat
-yosys synth.ys
-python ca_place_route.py nand_netlist.blif -o circuit.png [--channel N] [-v]
+set CASYNTH_YOSYS=R:/oss-cad-suite/bin/yosys.exe
+python -m casynth build examples/halfadder.v --level ..\circuit-artist\assets\default_mod\levels\kernels\halfadder.lua -o out\halfadder.png [--netlist J] [--nand-only] [--seed N] [--max-retries N] [-v]
+python -m casynth check out\halfadder.png (--level L | --ports "a:in:1,b:in:1,s:out:1") [--netlist J]
+python -m unittest discover -s tests -t . -v
 ```
 
-`run.bat` `cd`s to a stale path — see `TODO.md`. No automated tests yet.
+Env vars: `CASYNTH_YOSYS` (yosys exe), `CASYNTH_CA_REPO` (CA clone for level files, default `../circuit-artist`).
+`build` exits 0 on a passing final check, 1 on bad input/port mismatch/failed check, 2 if routing didn't converge.
+`out/` is git-ignored.
 
-**yosys from Python (new flow, `casynth/synth`):** `R:/oss-cad-suite/bin/yosys.exe` started directly (no
+**yosys from Python (`casynth/synth`):** `R:/oss-cad-suite/bin/yosys.exe` started directly (no
 `environment.bat`) dies with exit 0xC0000135 (missing DLL) unless `R:/oss-cad-suite/bin` and `.../lib` are on
-`PATH`; `casynth.synth.run` adds both to the subprocess env, so set only `CASYNTH_YOSYS=R:/oss-cad-suite/bin/yosys.exe`
-and run Python from a plain shell. Its ABC (`&nf`, the default `abc -genlib` script) segfaults on a genlib that lacks
-constant gates or a buffer gate, so `ca_cells.genlib` has `CA_TIE0`/`CA_TIE1` (`Y=CONST0/1`) and `ca_nand.genlib`
-also has `CA_BUF` at area 100 (never chosen). Outputs wired straight to inputs and constants appear as bare nets /
-`"0"`/`"1"` bits in the JSON (no cell).
+`PATH`; `casynth.synth.run` adds both to the subprocess env, so set only `CASYNTH_YOSYS` and run Python from a plain
+shell. Its ABC (`&nf`, the default `abc -genlib` script) segfaults on a genlib that lacks constant gates or a buffer
+gate, so `ca_cells.genlib` has `CA_TIE0`/`CA_TIE1` (`Y=CONST0/1`) and `ca_nand.genlib` also has `CA_BUF` at area 100
+(never chosen). Outputs wired straight to inputs and constants appear as bare nets / `"0"`/`"1"` bits in the JSON (no
+cell).
 
 ## Decisions
 

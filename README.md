@@ -24,16 +24,10 @@ from running.
 
 ## Status
 
-It is currently BROKEN, NOT WORKING, and needs redesign. In particular I'm
-unsure if the only "physical" cell type should be NAND, or if larger standard
-cells should be used even if they don't get optimized at the NAND level.
-
-I think it might be possible to use larger cells to make synthesis easier
-and have yosys just do the gate optimization prior to generating netlists
-with the larger cells.
-
-For larger cells I'm currently assuming that XOR is probably the largest
-gate that needs a standard "hardware" cell.
+v1 works end to end: Verilog in, a Circuit Artist PNG out, checked by a built-in pixel-level checker. Targets the
+single-layer kernel levels (halfadder, fulladder, adder4bit, decoder1, decoder2, decoder_2bit, sevenseg, shift1,
+shift2, barrel1). halfadder is confirmed passing inside CA; the rest await manual acceptance (see `TODO.md`).
+Sequential logic and multi-layer images are not supported yet.
 
 ## Circuit Artist code
 
@@ -45,43 +39,46 @@ for generating a design.
 
 ## Prerequisites
 
-- [OSS CAD Suite](https://github.com/YosysHQ/oss-cad-suite) with `yosys` on your PATH
-- On this machine, `run.bat` sources `R:\oss-cad-suite\environment.bat`
+- Python 3.10+ and Pillow (`pip install -r requirements.txt`)
+- [OSS CAD Suite](https://github.com/YosysHQ/oss-cad-suite) for `yosys`
+- A clone of the CA repo for level files
+
+Environment variables:
+
+- `CASYNTH_YOSYS` - path to the yosys executable (on this machine `R:/oss-cad-suite/bin/yosys.exe`; its DLL
+  directories are added to the subprocess `PATH` automatically, so a plain shell works).
+- `CASYNTH_CA_REPO` - CA clone holding the level scripts (default `../circuit-artist`).
 
 ## Quick start
 
 ```bat
-run.bat
+set CASYNTH_YOSYS=R:/oss-cad-suite/bin/yosys.exe
+python -m casynth build examples/halfadder.v ^
+    --level ../circuit-artist/assets/default_mod/levels/kernels/halfadder.lua -o out/halfadder.png
+python -m casynth check out/halfadder.png ^
+    --level ../circuit-artist/assets/default_mod/levels/kernels/halfadder.lua
 ```
 
-Or manually:
+`build <design.v> (--level <lua> | --ports <spec>) -o <png> [--netlist <json>] [--nand-only] [--seed N]
+[--max-retries N] [-v]` synthesizes (or reads `--netlist`, a yosys JSON of CA cells), places, routes, writes the PNG
+and checks it. `--ports "a:in:1,b:in:1,sum:out:1"` gives the ports in declaration order instead of a level file.
+`check <png> (--level | --ports) [--netlist <json>]` verifies an existing PNG. Exit codes: 0 pass, 1 bad input or
+failed check, 2 routing did not converge.
 
-```bat
-call R:\oss-cad-suite\environment.bat
-cd /d R:\gitrepos\nand-synth-example
-yosys synth.ys
-```
+Tests: `python -m unittest discover -s tests -t . -v` (tests needing yosys or the CA clone skip without the env vars).
 
-## Synthesis flows
+## Pipeline
 
-Two equivalent approaches produce NAND-only netlists:
+`casynth/` packages, in flow order:
 
-| Script               | ABC mapping                | Techmap                                           | Output           |
-| -------------------- | -------------------------- | ------------------------------------------------- | ---------------- |
-| `synth.ys` (primary) | `abc -genlib NAND2.genlib` | `inv_to_nand.v` folds genlib `inv` → `NAND2(a,a)` | `nand_netlist.v` |
+1. `portspec` - ports from a level `.lua` or a `--ports` string; computes the left-edge pin positions.
+2. `synth` - yosys with a CA-cell genlib (`ca_cells.genlib`, or `ca_nand.genlib` with `--nand-only`) via ABC.
+3. `cells` - one hand-drawn tile per cell type in `cells/*.tile`.
+4. `place` - logic-depth initial placement, then simulated annealing.
+5. `route` - 2-px lattice, A* plus PathFinder negotiated congestion, crossings as costed vias; inputs enter from the
+   north, outputs leave to the south. On failure the grid is widened and placement refined.
+6. `render` - RGBA PNG (CA misreads RGB PNGs, see `BUGS.md`).
+7. `checker` - extracts nets/crossings/NANDs from the PNG per CA's rules, runs DRC, and evaluates the circuit
+   against the level's test cases (or the netlist) with vectors.
 
-## Source design
-
-`design.v` implements:
-
-- `sum  = a ^ b`
-- `cout = a & b`
-
-## Technology files
-
-- `NAND2.genlib` — ABC technology library (NAND2 + helper `inv` for the mapper)
-- `inv_to_nand.v` — techmap used by `synth.ys` to eliminate genlib inverters
-
-## Expected output
-
-After a successful run of `synth.ys`, `stat` should report **7 NAND2 cells** and **0 inverters**. Both netlists preserve the half-adder truth table across all four input combinations.
+Research and design notes: `docs/research/`, the spec in `docs/superpowers/specs/`, the archived plan in `docs/plans/`.
