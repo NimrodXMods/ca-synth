@@ -20,6 +20,9 @@ from casynth.common.bitmap import Bitmap
 from casynth.common.layout import Layout
 from casynth.common.ports import match_netlist
 from casynth.place import PlaceParams, initial_placement, to_placement
+from casynth.place.anneal import REFINE_TEMP, anneal
+from casynth.place.anneal import cost as placement_cost
+from casynth.place.widen import widen
 from casynth.portspec import PortSpecError, load_level, parse_ports_arg
 from casynth.render import render
 from casynth.route.astar import resources_used
@@ -30,6 +33,7 @@ from casynth.synth.run import SynthError, synthesize
 
 LAYER_MAGIC = (7, 11, 17)  # CA img.c:14-16, stored as 255 - alpha of the first pixels of row 0
 MULTILAYER_MSG = "multi-layer PNG not supported in v1"
+MAX_REPORTED = 40  # overused node locations listed when routing fails
 
 
 class CliError(Exception):
@@ -93,7 +97,7 @@ def _parser() -> argparse.ArgumentParser:
     b.add_argument("--nand-only", action="store_true", help="map to NAND2 (plus ties) only")
     b.add_argument("--seed", type=int, default=1, help="placement seed (default: 1)")
     b.add_argument("--max-retries", type=int, default=6,
-                   help="widen-and-retry rounds after a routing failure (default: 6; not used yet)")
+                   help="widen-and-retry rounds after a routing failure (default: 6)")
     b.add_argument("-v", "--verbose", action="store_true")
 
     c = sub.add_parser("check", help="check a PNG against a level")
@@ -131,18 +135,35 @@ def build(args) -> int:
         raise CliError("no tile for cell type(s): " + ", ".join(missing))
     params = PlaceParams(seed=args.seed)
     grid, assign = initial_placement(nl, tiles, spec, params)
-    pl = to_placement(nl, tiles, spec, grid, assign, params)
     if args.verbose:
         say(f"place: {grid.ncols} column(s) x {grid.nrows} row(s), site {grid.site} px")
-    lat = build_lattice(pl, tiles, nl, spec)
-    t0 = time.monotonic()
-    try:
-        routes = route_all(lat, RouteParams())
-    except RoutingFailed as e:
-        say(f"error: {e}")
-        return 2
+    assign = _anneal(nl, tiles, spec, grid, assign, params, None, args.verbose)
+    attempt = 0
+    while True:
+        pl = to_placement(nl, tiles, spec, grid, assign, params)
+        lat = build_lattice(pl, tiles, nl, spec)
+        t0 = time.monotonic()
+        try:
+            routes = route_all(lat, RouteParams())
+            break
+        except RoutingFailed as e:
+            failure = e
+        if args.verbose:
+            say(f"route: attempt {attempt + 1} failed in {time.monotonic() - t0:.2f} s, "
+                f"{len(failure.overused)} overused node(s)")
+        if attempt >= args.max_retries:
+            say(f"error: routing did not converge after {attempt + 1} attempt(s); "
+                f"{len(failure.overused)} overused node(s) at pixel(s):")
+            say("  " + " ".join(f"({2 * i}, {2 * j})" for i, j in failure.overused[:MAX_REPORTED]))
+            if len(failure.overused) > MAX_REPORTED:
+                say(f"  ... and {len(failure.overused) - MAX_REPORTED} more")
+            return 2
+        attempt += 1
+        grid = widen(grid, failure.overused)
+        assign = _anneal(nl, tiles, spec, grid, assign, params, REFINE_TEMP, args.verbose)
     if args.verbose:
-        say(f"route: {len(routes)} net(s) in {time.monotonic() - t0:.2f} s")
+        say(f"route: {len(routes)} net(s) in {time.monotonic() - t0:.2f} s"
+            + (f" after {attempt} widening(s)" if attempt else ""))
 
     bmp = render(Layout(pl, routes), tiles, nl, spec)
     out = Path(args.out)
@@ -156,6 +177,16 @@ def build(args) -> int:
     say(f"canvas:  {bmp.w}x{bmp.h} px -> {out}")
     say(checker.format_report(report))
     return 0 if report.ok else 1
+
+
+def _anneal(nl, tiles, spec, grid, assign, params, t_start, verbose):
+    t0 = time.monotonic()
+    out = anneal(nl, tiles, spec, grid, assign, params, t_start)
+    if verbose:
+        say(f"anneal{' (refine)' if t_start is not None else ''}: cost "
+            f"{placement_cost(nl, tiles, spec, grid, assign, params):.0f} -> "
+            f"{placement_cost(nl, tiles, spec, grid, out, params):.0f} in {time.monotonic() - t0:.2f} s")
+    return out
 
 
 def check_png(args) -> int:

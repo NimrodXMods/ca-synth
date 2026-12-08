@@ -2,12 +2,14 @@
 
 import io
 import os
+import re
 import subprocess
 import sys
 import tempfile
 import unittest
 from contextlib import redirect_stdout
 from pathlib import Path
+from unittest import mock
 
 from PIL import Image
 
@@ -15,6 +17,7 @@ from casynth.__main__ import main
 from casynth.checker.check import check, format_report
 from casynth.common.bitmap import Bitmap
 from casynth.portspec import load_level
+from casynth.route.pathfinder import RoutingFailed
 
 ROOT = Path(__file__).resolve().parents[1]
 FIX = ROOT / "tests" / "fixtures" / "netlists"
@@ -55,6 +58,21 @@ class BuildTest(unittest.TestCase):
             self.assertEqual(p.returncode, 0, p.stdout + p.stderr)
             self.assertIn("check: PASS", p.stdout)
 
+    def test_port_mismatch_is_error(self):
+        with open(os.path.join(KERNELS, "halfadder.lua"), encoding="utf-8") as f:
+            text = f.read()
+        text, n = re.subn(r"\bconn out 1 b\b", "conn out 1 b_renamed", text)
+        self.assertEqual(n, 1)
+        with tempfile.TemporaryDirectory() as tmp:
+            level = Path(tmp) / "halfadder.lua"
+            level.write_text(text, encoding="utf-8")
+            png = Path(tmp) / "out.png"
+            code, out = run_main("build", ROOT / "examples" / "halfadder.v", "--level", level,
+                                 "--netlist", FIX / "halfadder.json", "-o", png)
+            self.assertNotEqual(code, 0)
+            self.assertIn("port 'b'", out)
+            self.assertFalse(png.exists())
+
     def test_check_rejects_ca_multilayer_solution(self):
         png = os.path.join(SOLUTIONS, "02_sevseg1", "decoder_2bit.png")
         if not os.path.isfile(png):
@@ -85,6 +103,19 @@ class CliTest(unittest.TestCase):
             self.assertNotEqual(code, 0)
             self.assertIn("bb", out)
             self.assertIn("carry", out)
+            self.assertFalse(png.exists())
+
+    def test_routing_failure_is_bounded(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            png = Path(tmp) / "out.png"
+            with mock.patch("casynth.__main__.route_all", side_effect=RoutingFailed([(5, 5)])) as route:
+                code, out = run_main("build", ROOT / "examples" / "halfadder.v",
+                                     "--ports", "a:in:1,b:in:1,sum_a_b:out:1,carry:out:1",
+                                     "--netlist", FIX / "halfadder.json", "-o", png, "--max-retries", 2)
+            self.assertEqual(code, 2, out)
+            self.assertEqual(route.call_count, 3)
+            self.assertIn("1 overused node(s)", out)
+            self.assertIn("(10, 10)", out)  # lattice node (5, 5) reported as its pixel
             self.assertFalse(png.exists())
 
     def test_build_with_ports_spec_checks_against_netlist(self):

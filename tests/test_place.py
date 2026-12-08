@@ -6,6 +6,8 @@ from casynth.common.layout import PIN_STRIP
 from casynth.common.netlist import Cell, Netlist
 from casynth.common.ports import Port, PortSpec, pin_positions
 from casynth.place import PlaceParams, SiteGrid, initial_placement, to_placement
+from casynth.place.anneal import anneal, cost
+from casynth.place.widen import widen
 from casynth.synth.read_json import read_yosys_json
 
 FIX = Path(__file__).parent / "fixtures" / "netlists"
@@ -76,6 +78,63 @@ class PlaceTest(unittest.TestCase):
     def test_grid_origin_with_gaps(self):
         g = SiteGrid(3, 2, 10, [4, 6, 8], [2, 2], 16, 16)
         self.assertEqual(g.origin(2, 1), (16 + 20 + 10, 16 + 10 + 2))
+
+
+    def test_anneal_reduces_cost(self):
+        nl, spec = load("adder4bit")
+        grid, start = initial_placement(nl, self.tiles, spec, self.params)
+        before = dict(start)
+        final = anneal(nl, self.tiles, spec, grid, start, self.params)
+        self.assertEqual(start, before)  # the input assignment is left alone
+        self.assertEqual(set(final), {c.name for c in nl.cells})
+        self.assertLessEqual(cost(nl, self.tiles, spec, grid, final, self.params),
+                             cost(nl, self.tiles, spec, grid, start, self.params))
+        sites = [(c, r) for c, r, _ in final.values()]
+        self.assertEqual(len(set(sites)), len(sites))
+        for c, r, o in final.values():
+            self.assertTrue(0 <= c < grid.ncols and 0 <= r < grid.nrows and 0 <= o < 8)
+        self.assertEqual(final, anneal(nl, self.tiles, spec, grid, start, self.params))
+
+    def test_anneal_refine_keeps_sites_unique(self):
+        nl, spec = load("barrel1")
+        grid, start = initial_placement(nl, self.tiles, spec, self.params)
+        final = anneal(nl, self.tiles, spec, grid, start, self.params, t_start=0.005)
+        self.assertLessEqual(cost(nl, self.tiles, spec, grid, final, self.params),
+                             cost(nl, self.tiles, spec, grid, start, self.params))
+        self.assertEqual(len({(c, r) for c, r, _ in final.values()}), len(nl.cells))
+
+    def test_anneal_without_cells(self):
+        nl, spec = load("shift2")
+        grid, start = initial_placement(nl, self.tiles, spec, self.params)
+        self.assertEqual(anneal(nl, self.tiles, spec, grid, start, self.params), {})
+
+
+class WidenTest(unittest.TestCase):
+    def setUp(self):
+        # columns at x = 16, 42, 70 (site 20, gaps 6, 8); rows at y = 16, 38 (gap 2)
+        self.grid = SiteGrid(3, 2, 20, [6, 8, 8], [2, 8], 16, 16)
+
+    def test_widen_grows_gap(self):
+        x = self.grid.origin(1, 0)[0] + self.grid.site + 2  # inside the gap between columns 1 and 2
+        g = widen(self.grid, [(x // 2, 15)])
+        self.assertEqual(g.col_gap, [6, 12, 8])
+        self.assertEqual(self.grid.col_gap, [6, 8, 8])  # the input grid is left alone
+        self.assertEqual((g.row_gap, g.y0), ([6, 8], 16))  # pixel y 30: row 0, nearer row_gap[0] than the top
+
+    def test_widen_grows_each_gap_once_and_stays_even(self):
+        g = widen(self.grid, [(29, 18), (30, 18), (19, 9)])
+        self.assertEqual(g.col_gap, [10, 12, 8])
+        self.assertEqual((g.row_gap, g.x0, g.y0), ([6, 8], 16, 20))
+        self.assertTrue(all(v % 2 == 0 for v in g.col_gap + g.row_gap + [g.x0, g.y0]))
+
+    def test_widen_before_first_site_moves_the_origin(self):
+        g = widen(self.grid, [(5, 5)])  # pixel (10, 10): left of column 0 and above row 0
+        self.assertEqual((g.x0, g.y0), (20, 20))
+        self.assertEqual((g.col_gap, g.row_gap), (self.grid.col_gap, self.grid.row_gap))
+
+    def test_widen_after_last_site_grows_last_inner_gap(self):
+        g = widen(self.grid, [(60, 40)])  # pixel (120, 80): right of column 2 and below row 1
+        self.assertEqual((g.col_gap, g.row_gap), ([6, 12, 8], [6, 8]))
 
 
 if __name__ == "__main__":
