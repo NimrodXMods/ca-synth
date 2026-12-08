@@ -67,7 +67,8 @@ Also `--top NAME` (default `top`) on both commands; `check` takes `--vectors N` 
 `build` exits 0 on a passing final check, 1 on bad input/port mismatch/failed check (or game FAIL / CIRCUIT_ERROR /
 LUA_ERROR), 2 if routing didn't converge, 3 **unverified**: a design with state (any flip-flop/latch cell) whose PNG
 was written but `CASYNTH_CA_CLI` is not set. For a design with state the final check is the game, so `build` needs
-`--level` (`--ports` alone is refused before synthesis); `build --ca` sends a combinational design to the game too.
+`--level`: with `--ports` alone it is refused once synthesis (or `--netlist`) shows state, before placement.
+`build --ca` sends a combinational design to the game too.
 `CA: RESULT: ...` / `CA| ...` lines show the game's verdict and output.
 `out/` is git-ignored.
 
@@ -121,6 +122,10 @@ Spec: `docs/superpowers/specs/2026-12-07-ca-cli-design.md`; plan: `docs/plans/20
   (bit 0 on top), next port starts at previous port's last pin + 8; ins and outs share one sequence in
   declaration order (`level_api.c:9-34`, see `docs/research/ca-rules.md`). Preferred routing: inputs fan in from the north (along the top),
   outputs leave to the south (along the bottom) — not east-in/west-out. (the user, 2026-12-07)
+- Rebuild cap (the user, 2026-12-08): an agent rebuilding a design after failures stops after at most 10 rebuilds per
+  design, counting game FAILs, routing failures and any other failed attempt. It then reports the last Verilog, the
+  last PNG, the full output of the last `ca_cli` run, and one line per attempt. It stops early if a failure repeats
+  unchanged after a fix that should have changed it, since that suggests a tool or game glitch.
 
 ## Standing policies
 
