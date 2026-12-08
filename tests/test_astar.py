@@ -3,6 +3,7 @@ import random
 import unittest
 from collections import defaultdict
 
+from casynth.route import astar
 from casynth.route.astar import resources_used, route_net
 from casynth.route.lattice import Lattice
 
@@ -178,6 +179,8 @@ class RouteNetTest(unittest.TestCase):
             edges = route_net(lat, NET, cost, full_bbox(lat), 0.5)
             self.assertEqual(edges, route_net(lat, NET, cost, full_bbox(lat), 0.5))
             if edges is None:
+                # every price is finite, so here only a terminal cut off by blocked nodes stops it
+                self.assertTrue(any(t not in open_component(lat, terms[0]) for t in terms[1:]), terms)
                 continue
             self.assertTree(edges, terms)
             self.assertFalse(set(adjacency(edges)) & blocked)
@@ -186,6 +189,99 @@ class RouteNetTest(unittest.TestCase):
             used = resources_used(edges, set(terms))
             only_used = lambda n, r: cost(n, r) if used.get(n) in (r, "hv") else math.inf
             self.assertEqual(route_net(lat, NET, only_used, full_bbox(lat), 0.5), edges)
+
+    # Review fix round 1: per-state dominance must not hide a route that only a costlier path can complete.
+    REVIEW_OPEN = ({(i, 3) for i in range(5)} | {(3, j) for j in range(2, 6)}
+                   | {(4, 2), (0, 2), (0, 1), (5, 1), (5, 2)} | {(i, 0) for i in range(6)})
+    REVIEW_DETOUR = [(0, 3), (0, 2), (0, 1), (0, 0), (1, 0), (2, 0), (3, 0), (4, 0), (5, 0), (5, 1), (5, 2),
+                     (4, 2), (3, 2), (3, 3), (3, 4), (3, 5)]
+
+    def review_route(self, hv_price):
+        lat = GridLattice(6, 6, [(0, 3), (3, 5)], open_only=self.REVIEW_OPEN)
+        cost = lambda n, r: hv_price if (n, r) == ((3, 3), "hv") else 1.0
+        return route_net(lat, NET, cost, (0, 0, 5, 5), 0.5), cost
+
+    def test_review_detour_found_when_turn_forbidden(self):
+        edges, _cost = self.review_route(math.inf)
+        self.assertIsNotNone(edges)
+        self.assertEqual(edges, {_sorted_edge(u, v) for u, v in zip(self.REVIEW_DETOUR, self.REVIEW_DETOUR[1:])})
+
+    def test_review_cheap_detour_beats_expensive_turn(self):
+        edges, cost = self.review_route(1000.0)
+        self.assertEqual(len(edges), 15)
+        self.assertAlmostEqual(tree_cost(edges, {(0, 3), (3, 5)}, cost, 0.5), 18.0)  # 16 nodes + 4 bends
+
+    def test_fallback_cap_keeps_first_pass_result(self):
+        cap = astar.FALLBACK_PUSH_CAP
+        astar.FALLBACK_PUSH_CAP = 0
+        try:
+            edges, _cost = self.review_route(1000.0)
+            self.assertEqual(len(edges), 5)  # the expensive turn the first pass found
+            self.assertIsNone(self.review_route(math.inf)[0])
+        finally:
+            astar.FALLBACK_PUSH_CAP = cap
+
+    def test_two_terminal_route_is_cheapest_simple_path(self):
+        # brute force over every simple path on small grids, with turns sometimes priced to provoke self-crossing
+        rng = random.Random(99)
+        checked = 0
+        for _ in range(60):
+            ni, nj = rng.randint(3, 5), rng.randint(3, 5)
+            nodes = [(i, j) for i in range(ni) for j in range(nj)]
+            terms = rng.sample(nodes, 2)
+            blocked = set(rng.sample([n for n in nodes if n not in terms], rng.randint(0, len(nodes) // 4)))
+            lat = GridLattice(ni, nj, terms, blocked=blocked)
+            prices = {(n, r): rng.uniform(1, 10) for n in nodes for r in ("h", "v")}
+            hv = {n: rng.choice([None, None, 1000.0, math.inf]) for n in nodes}
+            cost = lambda n, r: ((hv[n] or prices[(n, "h")] * prices[(n, "v")]) if r == "hv"
+                                 else prices[(n, r)])
+            best = brute_force_cost(lat, terms[0], terms[1], cost, 0.5)
+            edges = route_net(lat, NET, cost, full_bbox(lat), 0.5)
+            if best == math.inf:
+                self.assertIsNone(edges, terms)
+                continue
+            self.assertIsNotNone(edges, terms)
+            self.assertAlmostEqual(tree_cost(edges, set(terms), cost, 0.5), best, msg=str(terms))
+            checked += 1
+        self.assertGreater(checked, 30)
+
+
+def _sorted_edge(u, v):
+    return (u, v) if u < v else (v, u)
+
+
+def tree_cost(edges, terminals, cost, bend_cost):
+    return sum(cost(n, r) for n, r in resources_used(edges, terminals).items()) + bend_cost * bends(edges)
+
+
+def open_component(lat, start):
+    seen, stack = {start}, [start]
+    while stack:
+        i, j = stack.pop()
+        for n in ((i + 1, j), (i - 1, j), (i, j + 1), (i, j - 1)):
+            if n not in seen and lat.edge_ok((i, j), n, NET):
+                seen.add(n)
+                stack.append(n)
+    return seen
+
+
+def brute_force_cost(lat, s, t, cost, bend_cost):
+    """Cheapest simple path s -> t under route_net's charging, by exhaustive search."""
+    best = math.inf
+
+    def dfs(path):
+        nonlocal best
+        u = path[-1]
+        if u == t:
+            best = min(best, tree_cost({_sorted_edge(a, b) for a, b in zip(path, path[1:])}, {s, t},
+                                       cost, bend_cost))
+            return
+        for v in ((u[0] + 1, u[1]), (u[0] - 1, u[1]), (u[0], u[1] + 1), (u[0], u[1] - 1)):
+            if v not in path and lat.edge_ok(u, v, NET):
+                dfs(path + [v])
+
+    dfs([s])
+    return best
 
 
 class ResourcesUsedTest(unittest.TestCase):
