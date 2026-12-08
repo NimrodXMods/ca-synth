@@ -1,4 +1,4 @@
-"""Real-game check: build the v1 levels from fixture netlists and run them in Circuit Artist via ca_cli.
+"""Real-game check: build the v1 and v2 levels from fixture netlists and run them in Circuit Artist via ca_cli.
 
 Skipped unless CASYNTH_CA_CLI names the ca_cli executable (needs a desktop session)."""
 
@@ -13,7 +13,8 @@ CLI = find_ca_cli()
 CA_MOD = Path(KERNELS).parents[1]  # <CA>/assets/default_mod
 LEVELS = ["halfadder", "fulladder", "adder4bit", "decoder1", "decoder2", "decoder_2bit", "sevenseg",
           "shift1", "shift2", "barrel1"]
-V2_LEVELS = ["latch_door", "dlatch", "dflipflop_with_enable", "dff_w_r", "register4"]
+V2_LEVELS = ["latch_door", "dlatch", "dflipflop_with_enable", "dff_w_r", "register4", "photo", "combo_detector",
+             "registerfile", "npu1"]
 
 
 @unittest.skipUnless(CLI, "CASYNTH_CA_CLI not set")

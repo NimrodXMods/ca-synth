@@ -20,7 +20,8 @@ EXAMPLES = ROOT / "examples"
 CA_REPO = os.environ.get("CASYNTH_CA_REPO", str(ROOT.parent / "circuit-artist"))
 KERNELS = Path(CA_REPO) / "assets" / "default_mod" / "levels" / "kernels"
 HAVE_CA = KERNELS.is_dir()
-V2_STATEFUL = {"latch_door", "dlatch", "dflipflop_with_enable", "dff_w_r", "register4"}
+V2_STATEFUL = {"latch_door", "dlatch", "dflipflop_with_enable", "dff_w_r", "register4", "registerfile",
+               "combo_detector", "photo", "npu1"}
 HAVE_YOSYS = run.find_yosys() is not None
 
 
@@ -109,7 +110,7 @@ class TestFixtures(unittest.TestCase):
     def test_all_fixtures_match_levels(self):
         fixtures = sorted(f for f in FIXTURES.glob("*.json") if f.stem not in ("gates_extra", "cell_dff"))
         # gates_extra and cell_dff have no kernel level
-        self.assertEqual(len(fixtures), 15)
+        self.assertEqual(len(fixtures), 19)
         for fx in fixtures:
             nl = read_yosys_json(fx)
             spec = load_level(KERNELS / (fx.stem + ".lua"))
@@ -231,7 +232,7 @@ class TestSynthSequential(unittest.TestCase):
 class TestResynthesis(unittest.TestCase):
     def test_examples_match_fixtures(self):
         examples = sorted(EXAMPLES.glob("*.v"))
-        self.assertEqual(len(examples), 15)
+        self.assertEqual(len(examples), 19)
         with tempfile.TemporaryDirectory() as tmp:
             for v in examples:
                 out = Path(tmp) / (v.stem + ".json")

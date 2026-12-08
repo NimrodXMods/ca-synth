@@ -24,24 +24,30 @@ https://steamcommunity.com/sharedfiles/filedetails/?id=3737821179,
 https://steamcommunity.com/sharedfiles/filedetails/?id=3737071077,
 https://steamcommunity.com/app/3139580/workshop/.
 
-**Status: v1 flow works** (`casynth` package; the pre-redesign experiment `ca_place_route.py` was removed in v1).
-All 10 v1 kernel levels pass in CA (the user, 2026-12-07); see `TODO.md` for level, commit and result. Background in `docs/research/`:
+**Status: v2 flow works** (`casynth` package; the pre-redesign experiment `ca_place_route.py` was removed in v1).
+All 10 v1 kernel levels pass in CA (the user, 2026-12-07); see `TODO.md` for level, commit and result. v2 (branch
+`v2`) adds row placement and sequential cells: the 9 memory-chapter levels (`latch_door` ... `npu1`) pass in the game
+via `ca_cli`; the user's own in-game check is pending (`TODO.md`). Background in `docs/research/`:
 - `ca-rules.md` - wire/crossing/NAND/IO-pin/sim rules, and the bugs found in the old `ca_place_route.py`.
 - `cell-library.md` - cell-type decision (NAND2 base + small macro library + sequential tiles).
 - `pnr-algorithms.md` - placement/routing survey. Reference PnR code is shallow-cloned at `R:\gitrepos\pnr-refs\`.
 
-The spec is `docs/superpowers/specs/2026-12-07-ca-synth-v1-design.md`; the archived plan `docs/plans/2026-12-ca-synth-v1.md`.
+The specs are `docs/superpowers/specs/2026-12-07-ca-synth-v1-design.md` and `2026-12-08-ca-synth-v2-design.md`
+(row placement, sequential cells); the archived plan `docs/plans/2026-12-ca-synth-v1.md`.
 Open work is in `TODO.md`; upstream tool bugs in `BUGS.md`.
 
 ## Pipeline
 
 `python -m casynth build|check` (`casynth/__main__.py`, the only module importing several components). Stages:
 `portspec` (level `.lua` / `--ports` -> ports + pin pixels) -> `synth` (yosys + ABC with `ca_cells.genlib`, or
-`ca_nand.genlib` for `--nand-only`; reads `write_json`) -> `cells` (tiles in `cells/*.tile`) -> `place` (rows of
+`ca_nand.genlib` for `--nand-only`; flip-flops/latches via `dfflegalize` + `ca_seq_map.v`; reads `write_json`, then
+`rsmatch` turns set/reset D latches into `CA_RSLATCH`) -> `cells` (tiles in `cells/*.tile`) -> `place` (rows of
 cells, each in its own rectangle (`RowPlan`): logic-depth initial rows + simulated annealing with a row-balance term) ->
 `route` (2-px lattice, A*, PathFinder with crossings, inputs-north/outputs-south bias; on failure widen grows the
 row/cell gaps near the overused nodes, then a refine anneal) -> `render` (RGBA PNG) -> `checker` (extract + DRC +
-vector evaluation); `cagame` (optional, `check --ca`: runs the PNG in the real game through the fork's `ca_cli`, needs a desktop session). `common/` holds shared types. Examples are in `examples/*.v` (the 10 v1 levels, top module `top`);
+vector evaluation; the evaluation is skipped for designs with state) -> `cagame` (`ca_cli` runs the PNG in the real
+game: the judge for designs with state, optional otherwise (`--ca`); needs a desktop session). `common/` holds shared
+types. Examples are in `examples/*.v` (the 10 v1 + 9 v2 levels, top module `top`);
 `tests/fixtures/netlists/` has pre-synthesized JSON so tests don't need yosys.
 
 ## Commands
@@ -50,7 +56,7 @@ Requires Python 3.10+ and Pillow; yosys via OSS CAD Suite for synthesis.
 
 ```bat
 set CASYNTH_YOSYS=R:/oss-cad-suite/bin/yosys.exe
-python -m casynth build examples/halfadder.v --level ..\circuit-artist\assets\default_mod\levels\kernels\halfadder.lua -o out\halfadder.png [--netlist J] [--nand-only] [--seed N] [--max-retries N] [-v]
+python -m casynth build examples/halfadder.v --level ..\circuit-artist\assets\default_mod\levels\kernels\halfadder.lua -o out\halfadder.png [--netlist J] [--nand-only] [--seed N] [--max-retries N] [--ca [--ca-root R]] [-v]
 python -m casynth check out\halfadder.png (--level L | --ports "a:in:1,b:in:1,s:out:1") [--netlist J]
 python -m unittest discover -s tests -t . -v
 python -m casynth check out\halfadder.png --level L --ca [--ca-root <CA>/assets/default_mod]   (real game via ca_cli; needs CASYNTH_CA_CLI)
@@ -58,7 +64,11 @@ python -m casynth check out\halfadder.png --level L --ca [--ca-root <CA>/assets/
 
 Env vars: `CASYNTH_CA_CLI` (path to the fork's `ca_cli` exe, e.g. `R:/gitrepos/circuit-artist-cli/build/ca_cli.exe`; enables `check --ca` and `tests/test_ca_e2e.py`, which run the real game simulator and need a desktop session; `run_ca_cli` passes `--root` automatically when the level script sits under a `default_mod` directory (e.g. the CA clone's kernels); scripts elsewhere that `Import "shared/..."` need `--ca-root <CA>/assets/default_mod`), `CASYNTH_YOSYS` (yosys exe; falls back to `yosys` on PATH), `CASYNTH_CA_REPO` (used by the tests to locate the CA clone, default `../circuit-artist`; the CLI itself takes `--level` paths).
 Also `--top NAME` (default `top`) on both commands; `check` takes `--vectors N` (default 256, random vectors beyond 16 input bits) and `--seed N`.
-`build` exits 0 on a passing final check, 1 on bad input/port mismatch/failed check, 2 if routing didn't converge.
+`build` exits 0 on a passing final check, 1 on bad input/port mismatch/failed check (or game FAIL / CIRCUIT_ERROR /
+LUA_ERROR), 2 if routing didn't converge, 3 **unverified**: a design with state (any flip-flop/latch cell) whose PNG
+was written but `CASYNTH_CA_CLI` is not set. For a design with state the final check is the game, so `build` needs
+`--level` (`--ports` alone is refused before synthesis); `build --ca` sends a combinational design to the game too.
+`CA: RESULT: ...` / `CA| ...` lines show the game's verdict and output.
 `out/` is git-ignored.
 
 **yosys from Python (`casynth/synth`):** `R:/oss-cad-suite/bin/yosys.exe` started directly (no
@@ -68,6 +78,28 @@ shell. Its ABC (`&nf`, the default `abc -genlib` script) segfaults on a genlib t
 gate, so `ca_cells.genlib` has `CA_TIE0`/`CA_TIE1` (`Y=CONST0/1`) and `ca_nand.genlib` also has `CA_BUF` at area 100
 (never chosen). Outputs wired straight to inputs and constants appear as bare nets / `"0"`/`"1"` bits in the JSON (no
 cell).
+
+**Sequential cells (v2):** `CA_DFF` (rising edge), `CA_DLATCH` (transparent while E=1) and `CA_RSLATCH` (set-dominant;
+S=R=1 released to 0,0 races) are fixed tiles copied from the first, single-layer row of the user's reference image
+(the image is a 2-layer CA PNG; spec section 3). Synthesis: `dfflegalize` turns every yosys flip-flop into `$_DFF_P_`
+(enables and synchronous resets become logic in front of D) and every latch into `$_DLATCH_P_`; negative-edge
+flip-flops, async set/reset and initial values (`reg q = 0`) fail with a clear `SynthError` (use posedge and a
+synchronous reset). yosys folds an inverted clock into a negative-edge flip-flop (`posedge ~(a | b)` becomes
+`$_DFF_N_`): instantiate the gate (`CA_NOR2`) to keep the clock positive (`examples/combo_detector.v`). Every cell
+in `casynth/synth/ca_cells_lib.v` can be instantiated by name (`CA_RSLATCH u(.S(s), .R(r), .Q(q));`) and passes
+through synthesis untouched. `rsmatch` recognises a plain `always @*` set/reset latch only when S and R are direct
+signals (circuit inputs or flip-flop/latch outputs); a computed S/R stays a `CA_DLATCH` with E = S|R, D = S, which
+races in the game: instantiate `CA_RSLATCH` there. The logic-depth DFS treats sequential outputs like circuit inputs
+(depth 0), so feedback through a flip-flop is not a loop. The checker cannot simulate state (extraction + DRC only,
+`functional: not checked`); the game judges. Clocked levels change data in a CLK=0 row and raise CLK in the next row,
+so logic in front of D has a whole row to settle; levels without a clock (`photo`, `combo_detector`) need a clock
+derived from an input that does not race D (see those examples).
+
+**Row placement (v2):** cells sit in rows, each in its own rectangle (tile + gutter), row height = its tallest cell
+(the user, 2026-12-08); initial rows by logic depth (left to right); the annealer swaps/moves/rotates cells with
+HPWL + RUDY congestion + crossing proxy + a row-balance term, and no other area term (the user, 2026-12-08). The
+annealer takes seconds; routing dominates: `npu1` (62 cells, 71 nets) builds in about 220 s, of which a first
+routing attempt that fails takes about 175 s before one widening succeeds (2026-12-08).
 
 **CA fork worktree (`ca_cli`):** draft PR #21 upstream (https://github.com/lets-all-be-stupid-forever/circuit-artist/pull/21) tracks `feat/ca-cli`; commit any ca_cli change there and push to the fork so it lands in the PR; don't merge it into the fork's main (the user, 2026-12-08). `R:\gitrepos\circuit-artist-cli`, branch `feat/ca-cli` (pushed to the fork as `feat/ca-cli`; from the fork's
 `origin/main`; the clone at `R:\gitrepos\circuit-artist` stays on `main` as the rules reference). Build (PowerShell;

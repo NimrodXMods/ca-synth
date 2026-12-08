@@ -9,14 +9,15 @@
 
 ## Redesign (see docs/research/)
 - [x] Cell library: `ca_cells.genlib` + per-cell tiles in `cells/*.tile`, verified with the checker. TIE cells added.
-      DLATCH/DFF/DFFR are still open (Later).
+      Sequential tiles (DFF, DLATCH, RSLATCH) added in v2 Task 4; no DFFR: synchronous resets are logic in front of D.
 - [x] New yosys flow (`casynth/synth`) reading `write_json` output.
 - [x] Router: 2-px lattice A* -> PathFinder -> crossings (costed) -> annealing placement -> widen on failure.
 - [x] IO routing: inputs fan in along the north, outputs leave along the south.
 - [x] Placer sites are square, max(w,h) of the used tiles, so the 9-high XOR/XNOR/OR/NOR tiles (Task 14b) waste
       site area; halfadder grew 40x64 -> 48x72. Done in v2 Task 3: row placement, each cell in its own rectangle
       (`casynth/place/rows.py`); the site grid is gone.
-- [ ] Timing: check net delay vs CA's 6000-tick limit; reset for sequential tiles (sim starts at X).
+- [ ] Timing: check net delay vs CA's 6000-tick limit (no v2 level hit `TOOSLOW`; `npu1`, 62 cells, passes).
+      Reset for sequential tiles: the memory levels start with reset rows or `2` outputs; all 9 pass in the game.
 
 ## v1 manual acceptance (CA Steam beta v1.1)
 Load each `out/<level>.png` on its level in CA and record level, commit and result (spec section 7).
@@ -37,16 +38,34 @@ All 10 v1 levels pass in CA on the current tiles (redrawn in a690ef9, Task 14b) 
 - [x] gates_extra (no CA level; OR2/NOR2/XNOR2/BUF/TIE1 test design, out/gates_extra.png from 94ab110): PASS,
       checked manually in CA (the user, 2026-12-07)
 
+## v2 manual acceptance (pending the user's in-game check)
+Built on branch `v2` with `python -m casynth build examples/<level>.v --level <kernels>/<level>.lua -o out/<level>.png`;
+every one already passes in the game via `ca_cli` (`CA: RESULT: PASS`). Load each `out/<level>.png` on its level in
+CA and record level, commit and result.
+- [ ] latch_door (CA_RSLATCH from a plain set/reset `always @*`)
+- [ ] dlatch
+- [ ] dflipflop_with_enable
+- [ ] dff_w_r (synchronous reset with priority over enable)
+- [ ] register4
+- [ ] photo (one flip-flop clocked by the button)
+- [ ] combo_detector (RS latch for the last button, 4-bit history clocked on the release)
+- [ ] registerfile
+- [ ] npu1 (NPU-P0, the user's target design)
+
 ## Later (v2+)
-- [ ] Sequential tiles: reference image of single-layer flip-flops and an RS latch (top half; bottom half is layer 2
+- [x] Sequential tiles: reference image of single-layer flip-flops and an RS latch (top half; bottom half is layer 2
       of a 2-layer design): https://images.steamusercontent.com/ugc/11002962073593500034/3992045FEC1BD1B8F23558F4F93BB9B64C802E86/
+      Done in v2 Task 4 from the image's first, single-layer row (the PNG is a 2-layer CA image).
 - [ ] Multi-layer output: CA supports up to 3 layers (`MAX_LAYERS`, common.h:19), stored as tiles of one PNG
       (alpha-encoded magic, img.c:1170-1174), with per-layer wire R/C (`r_per_w`/`c_per_w`). Research how layers
       interconnect before using them for routing. v1 is single-layer. (the user, 2026-12-07)
 - [ ] Wire-delay check: CA rejects over-long nets (`STATUS_TOOSLOW`, sim.c:570-612, SIM_MAX_WIRE_DELAY 6000);
       the checker does not model it. Add a crude Elmore estimate before designs get large (v1 nets are far below).
-- [ ] Level parser: accept `2` (don't-care) test tokens; reject width 0; ignore AddPort calls inside Lua comments.
-- [ ] Placement: make the logic-depth DFS iterative (recursion limit near ~1000 levels).
+- [x] Level parser: accept `2` (don't-care) test tokens; reject width 0 (v2 Task 1).
+- [ ] Level parser: ignore AddPort calls inside Lua comments.
+- [x] Placement: make the logic-depth DFS iterative (recursion limit near ~1000 levels) (v2 Task 1).
+- [ ] Build time: a failing routing attempt on `npu1` takes about 175 s of its 220 s build; speed up the router or
+      detect non-convergence sooner before larger designs.
 - [ ] Tests: add a NAND(X,0)=1 evaluator regression test; attach outward stubs to every tile pin in all 8
       orientations. (Deferred minors from the v1 reviews, 2026-12-07; the strict anneal cost decrease on adder4bit
       and the incremental-vs-full cost check are in `tests/test_place.py` since v2 Task 3.)

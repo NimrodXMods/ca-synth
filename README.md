@@ -27,7 +27,27 @@ from running.
 v1 works end to end: Verilog in, a Circuit Artist PNG out, checked by a built-in pixel-level checker. Targets the
 single-layer kernel levels (halfadder, fulladder, adder4bit, decoder1, decoder2, decoder_2bit, sevenseg, shift1,
 shift2, barrel1). All 10 pass in CA (Steam beta v1.1); see `TODO.md` for level, commit and result.
-Sequential logic and multi-layer images are not supported yet.
+
+v2 adds row placement (each cell in its own rectangle) and sequential cells (D flip-flop, D latch, RS latch). The 9
+memory-chapter levels build from `examples/<level>.v` and pass in the real game via `ca_cli`: latch_door, dlatch,
+dflipflop_with_enable, dff_w_r, register4, photo, combo_detector, registerfile and npu1 (the NPU-P0, a 1-bit CPU with
+four registers). Multi-layer images are not supported yet.
+
+## Writing Verilog for CA
+
+- Top module `top` (or `--top`), ports named, ordered and sized as in the level script.
+- Flip-flops: `always @(posedge clk)`, with enables and **synchronous** resets as usual (`if (rst) q <= 0; else if
+  (e) q <= d;`); they become logic in front of a rising-edge `CA_DFF`. Not supported (synthesis stops with a
+  message): `negedge` clocks, asynchronous set/reset, initial values (`reg q = 0`).
+- Latches: an incomplete `always @*` (`if (e) q = d;`) becomes a `CA_DLATCH`. A set/reset latch written as
+  `always @* if (S) Q = 1; else if (R) Q = 0;` becomes a `CA_RSLATCH` when S and R are inputs or register outputs.
+- Primitives: any CA cell can be instantiated by name to force a mapping, e.g. `CA_RSLATCH u(.S(s), .R(r), .Q(q));`
+  or `CA_NOR2 g(.A(a), .B(b), .Y(y));` (the list with pin names is `casynth/synth/ca_cells_lib.v`). Use it for an
+  RS latch with computed S/R, and for a clock made by a gate: yosys turns `posedge ~(a | b)` into a negative-edge
+  flip-flop, which is rejected; an instantiated `CA_NOR2` keeps the clock positive (`examples/combo_detector.v`).
+- Make D settle before the clock edge: the levels change inputs while the clock is low and raise it in the next test
+  row. A level without a clock input needs a clock that does not race the data (see `examples/photo.v`,
+  `examples/combo_detector.v`).
 
 ## Circuit Artist code
 
@@ -47,6 +67,8 @@ Environment variables:
 
 - `CASYNTH_YOSYS` - path to the yosys executable (on this machine `R:/oss-cad-suite/bin/yosys.exe`; its DLL
   directories are added to the subprocess `PATH` automatically, so a plain shell works).
+- `CASYNTH_CA_CLI` - path to the fork's `ca_cli` (the real game simulator; needs a desktop session). Designs with
+  state are judged by it.
 - `CASYNTH_CA_REPO` - used by the tests to locate the CA clone (default `../circuit-artist`); the CLI itself takes
   `--level` paths.
 
@@ -61,10 +83,13 @@ python -m casynth check out/halfadder.png ^
 ```
 
 `build <design.v> (--level <lua> | --ports <spec>) -o <png> [--netlist <json>] [--nand-only] [--seed N]
-[--max-retries N] [--top NAME] [-v]` synthesizes (or reads `--netlist`, a yosys JSON of CA cells), places, routes, writes the PNG
+[--max-retries N] [--top NAME] [--ca [--ca-root DIR]] [-v]` synthesizes (or reads `--netlist`, a yosys JSON of CA cells), places, routes, writes the PNG
 and checks it. `--ports "a:in:1,b:in:1,sum:out:1"` gives the ports in declaration order instead of a level file.
-`check <png> (--level | --ports) [--netlist <json>] [--top NAME] [--vectors N] [--seed N]` verifies an existing PNG. Exit codes: 0 pass, 1 bad input or
-failed check, 2 routing did not converge.
+A design with state (any flip-flop or latch) is judged by the game through `ca_cli`, so it needs `--level`;
+`--ca` sends a combinational design to the game as well.
+`check <png> (--level | --ports) [--netlist <json>] [--top NAME] [--vectors N] [--seed N]` verifies an existing PNG.
+Exit codes: 0 pass, 1 bad input, failed check or game FAIL/CIRCUIT_ERROR/LUA_ERROR, 2 routing did not converge,
+3 (`build`) unverified: a design with state was written but `CASYNTH_CA_CLI` is not set.
 
 `check ... --ca [--ca-root DIR]` additionally runs the PNG in the real Circuit Artist simulator through the fork's `ca_cli` (it opens a small window; `--hidden` just hides it) (`casynth/cagame`; set `CASYNTH_CA_CLI` to its path; needs a desktop session; `--root` is inferred when the level sits under a `default_mod` directory, otherwise give `--ca-root`). Exit 0 only if both the Python checker and the game pass.
 
@@ -75,13 +100,15 @@ Tests: `python -m unittest discover -s tests -t . -v` (tests needing yosys or th
 `casynth/` packages, in flow order:
 
 1. `portspec` - ports from a level `.lua` or a `--ports` string; computes the left-edge pin positions.
-2. `synth` - yosys with a CA-cell genlib (`ca_cells.genlib`, or `ca_nand.genlib` with `--nand-only`) via ABC.
+2. `synth` - yosys with a CA-cell genlib (`ca_cells.genlib`, or `ca_nand.genlib` with `--nand-only`) via ABC;
+   flip-flops and latches map to the sequential tiles; set/reset latches are recognised as `CA_RSLATCH`.
 3. `cells` - one hand-drawn tile per cell type in `cells/*.tile`.
-4. `place` - logic-depth initial placement, then simulated annealing.
+4. `place` - rows of cells, each in its own rectangle: logic-depth initial rows, then simulated annealing.
 5. `route` - 2-px lattice, A* plus PathFinder negotiated congestion, crossings; inputs enter from the
    north, outputs leave to the south. On failure the grid is widened and placement refined.
 6. `render` - RGBA PNG (CA misreads RGB PNGs, see `BUGS.md`).
 7. `checker` - extracts nets/crossings/NANDs from the PNG per CA's rules, runs DRC, and evaluates the circuit
-   against the level's test cases (or the netlist) with vectors.
+   against the level's test cases (or the netlist) with vectors; designs with state skip the evaluation.
+8. `cagame` - runs the PNG on its level in the real game via `ca_cli` (the judge for designs with state).
 
 Research and design notes: `docs/research/`, the spec in `docs/superpowers/specs/`, the archived plan in `docs/plans/`.
