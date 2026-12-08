@@ -90,5 +90,17 @@ datapath (structured) placement, bus routing.
 - [ ] Bus routing: reserve bus-width corridors between macros (e.g. an 8-bit bus = 17 px with 2-px pitch) and route
   the bits as a bundle.
 
+## v2 follow-ups (deferred review minors, 2026-12-08)
+- [ ] Commit an annealer stress test (incremental vs from-scratch cost, empty rows, left/top gaps, larger move range);
+  the reviewers ran one outside the repo. The annealer is the most intricate code on the branch.
+- [ ] widen: assert or document the precondition "no empty rows" (IndexError otherwise; unreachable from build).
+- [ ] Annealer quality: rotation is only allowed when the row height is kept (a lone/tallest non-square cell can't
+  rotate); size-floor rejections count as tried moves in refine; east-band widen grows the longest row's last gap.
+- [ ] Tests: v1 resynthesis compares only cell-type counts; e2e runs the game twice per level; share test constants
+  via a tests helper instead of importing from test_e2e; test_place.py takes ~14 s; checker partial-mask tests thin.
+- [ ] check: `format_report` says "sequential design" also when the skip came from a loop-only PNG; `check --ca` should
+  use the same CASYNTH_CA_CLI existence check as build.
+- [ ] Parser: easyAddTest `bits("2..")` (don't-care) is not parsed (no level uses it); unused `_bits` port param.
+
 ## Cleanup
 - [x] Old experiment removed (`ca_place_route.py`, `synth.ys`, `NAND2.genlib`, `run.bat`, ...).
