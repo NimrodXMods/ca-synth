@@ -2,6 +2,9 @@ read_verilog -lib {cells_lib}
 read_verilog {verilog}
 hierarchy -check -top {top}
 synth -flatten -top {top}
+log {negedge_marker}
+dump {negedge_cells}
+select -assert-none {negedge_cells}
 dfflegalize -cell $_DFF_P_ x -cell $_DLATCH_P_ x
 techmap -map {seq_map}
 abc -genlib {genlib}

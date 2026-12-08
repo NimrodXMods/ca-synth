@@ -200,6 +200,25 @@ class TestSynthSequential(unittest.TestCase):
         with self.assertRaisesRegex(run.SynthError, r"unsupported sequential cell \$_DFF_PP0_"):
             synth_text(src)
 
+    def test_synth_negedge_rejected(self):
+        for body, cell in (("q <= d;", "$_DFF_N_"), ("if (r) q <= 0; else if (e) q <= d;", "$_SDFFE_NP0P_")):
+            src = ("module top(input clk, input r, input e, input d, output reg q);\n"
+                   "always @(negedge clk) %s\nendmodule\n" % body)
+            for nand_only in (False, True):
+                with self.assertRaises(run.SynthError) as cm:
+                    synth_text(src, nand_only)
+                self.assertIn("unsupported sequential cell %s: negative-edge" % cell, str(cm.exception))
+
+    def test_synth_negative_enable_latch(self):
+        # Latches of either enable polarity map: the inverted enable is logic in front of CA_DLATCH.E.
+        nl = synth_text("module top(input e, input d, output reg q);\n"
+                        "always @* if (!e) q = d;\nendmodule\n")
+        latches = of_type(nl, "CA_DLATCH")
+        self.assertEqual(len(latches), 1)
+        self.assertEqual(latches[0].pins["D"], nl.inputs["d"][0])
+        inv = [c for c in nl.cells if c.pins.get("Y") == latches[0].pins["E"]]
+        self.assertEqual([(c.type, c.pins["A"]) for c in inv], [("CA_INV", nl.inputs["e"][0])])
+
 
 @unittest.skipUnless(HAVE_YOSYS, "yosys not available")
 class TestV1Resynthesis(unittest.TestCase):
