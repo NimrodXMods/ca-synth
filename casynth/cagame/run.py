@@ -1,0 +1,49 @@
+"""Runner for `ca_cli [--hidden] [--quiet] [--root DIR] <script.lua> <design.png>`.
+
+Exit codes of ca_cli: 0 PASS, 1 FAIL, 2 CIRCUIT_ERROR, 3 LUA_ERROR, 4 TIMEOUT, 5 ABORTED, 64 usage.
+The last stdout line starting "RESULT: " carries the verdict.
+"""
+
+import os
+import subprocess
+from dataclasses import dataclass
+from pathlib import Path
+
+RESULT_PREFIX = "RESULT: "
+
+
+@dataclass(frozen=True)
+class CaResult:
+    code: int
+    verdict: str
+    result_line: str
+    stdout: str
+    stderr: str
+
+
+def find_ca_cli() -> str | None:
+    """The ca_cli executable named by env CASYNTH_CA_CLI, or None if unset or empty."""
+    return os.environ.get("CASYNTH_CA_CLI") or None
+
+
+def run_ca_cli(png: Path, script: Path, cli: str | list[str], *, root: Path | None = None,
+               timeout_sec: float = 300.0) -> CaResult:
+    argv = [cli] if isinstance(cli, str) else list(cli)
+    argv += ["--hidden", "--quiet"]
+    if root is not None:
+        argv += ["--root", str(root)]
+    argv += [str(script), str(png)]
+    try:
+        p = subprocess.run(argv, capture_output=True, text=True, encoding="utf-8", errors="replace",
+                           timeout=timeout_sec)
+    except subprocess.TimeoutExpired as e:
+        out = e.stdout.decode("utf-8", "replace") if isinstance(e.stdout, bytes) else (e.stdout or "")
+        err = e.stderr.decode("utf-8", "replace") if isinstance(e.stderr, bytes) else (e.stderr or "")
+        return CaResult(-1, "TIMEOUT", "", out, err)
+    line = ""
+    for ln in p.stdout.splitlines():
+        if ln.startswith(RESULT_PREFIX):
+            line = ln.rstrip()
+    toks = line.split()
+    verdict = toks[1] if len(toks) > 1 else "NO_RESULT"
+    return CaResult(p.returncode, verdict, line, p.stdout, p.stderr)

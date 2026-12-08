@@ -14,6 +14,7 @@ from pathlib import Path
 
 from PIL import Image
 
+from casynth.cagame import find_ca_cli, run_ca_cli
 from casynth.cells.library import load_library
 from casynth.checker import check as checker
 from casynth.common.bitmap import Bitmap
@@ -119,6 +120,11 @@ def _parser() -> argparse.ArgumentParser:
     c.add_argument("--vectors", type=int, default=256,
                    help="random vectors when checking against --netlist beyond 16 input bits (default: 256)")
     c.add_argument("--seed", type=int, default=0, help="seed of those vectors (default: 0)")
+    c.add_argument("--ca", action="store_true",
+                   help="also run the real game via ca_cli (needs --level and env CASYNTH_CA_CLI; "
+                        "needs a desktop session)")
+    c.add_argument("--ca-root", help="--root for ca_cli (a mod dir, e.g. <CA>/assets/default_mod) "
+                                     "when the level imports shared scripts")
     return ap
 
 
@@ -208,6 +214,22 @@ def _anneal(nl, tiles, spec, grid, assign, params, t_start, verbose):
 
 
 def check_png(args) -> int:
+    cli = None
+    if args.ca:
+        if not args.level:
+            raise CliError("--ca needs --level (the game runs the level script)")
+        cli = find_ca_cli()
+        if not cli:
+            raise CliError("CASYNTH_CA_CLI is not set (path to ca_cli)")
+    code = _check_python(args)
+    if cli is None:
+        return code
+    res = run_ca_cli(Path(args.png), Path(args.level), cli, root=Path(args.ca_root) if args.ca_root else None)
+    say(f"CA: {res.result_line}" if res.result_line else f"CA: no result (exit {res.code})")
+    return 0 if code == 0 and res.verdict == "PASS" else 1
+
+
+def _check_python(args) -> int:
     spec = _load_spec(args)
     nl = _read_netlist(args.netlist, args.top) if args.netlist else None
     if nl is not None:

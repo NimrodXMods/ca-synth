@@ -4,6 +4,8 @@
 - [x] IO pin layout input: port spec from a level `.lua` or `--ports` (`casynth/portspec`); netlist ports checked.
 - [x] Pixel-rule checker (`casynth/checker`): extract + DRC + vector evaluation; used as the test oracle.
 
+- [x] Real-game check: `check --ca` / `casynth/cagame` run the PNG in CA via `ca_cli`; `tests/test_ca_e2e.py` passes all 10 v1 levels + gates_extra (2026-12-07).
+
 ## Redesign (see docs/research/)
 - [x] Cell library: `ca_cells.genlib` + per-cell tiles in `cells/*.tile`, verified with the checker. TIE cells added.
       DLATCH/DFF/DFFR are still open (Later).

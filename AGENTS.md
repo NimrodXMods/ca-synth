@@ -40,7 +40,7 @@ Open work is in `TODO.md`; upstream tool bugs in `BUGS.md`.
 `ca_nand.genlib` for `--nand-only`; reads `write_json`) -> `cells` (tiles in `cells/*.tile`) -> `place` (logic-depth
 initial placement + simulated annealing) -> `route` (2-px lattice, A*, PathFinder with crossings,
 inputs-north/outputs-south bias; widen + refine on failure) -> `render` (RGBA PNG) -> `checker` (extract + DRC +
-vector evaluation). `common/` holds shared types. Examples are in `examples/*.v` (the 10 v1 levels, top module `top`);
+vector evaluation); `cagame` (optional, `check --ca`: runs the PNG in the real game through the fork's `ca_cli`, needs a desktop session). `common/` holds shared types. Examples are in `examples/*.v` (the 10 v1 levels, top module `top`);
 `tests/fixtures/netlists/` has pre-synthesized JSON so tests don't need yosys.
 
 ## Commands
@@ -52,9 +52,10 @@ set CASYNTH_YOSYS=R:/oss-cad-suite/bin/yosys.exe
 python -m casynth build examples/halfadder.v --level ..\circuit-artist\assets\default_mod\levels\kernels\halfadder.lua -o out\halfadder.png [--netlist J] [--nand-only] [--seed N] [--max-retries N] [-v]
 python -m casynth check out\halfadder.png (--level L | --ports "a:in:1,b:in:1,s:out:1") [--netlist J]
 python -m unittest discover -s tests -t . -v
+python -m casynth check out\halfadder.png --level L --ca [--ca-root <CA>ssets\default_mod]   (real game via ca_cli; needs CASYNTH_CA_CLI)
 ```
 
-Env vars: `CASYNTH_YOSYS` (yosys exe; falls back to `yosys` on PATH), `CASYNTH_CA_REPO` (used by the tests to locate the CA clone, default `../circuit-artist`; the CLI itself takes `--level` paths).
+Env vars: `CASYNTH_CA_CLI` (path to the fork's `ca_cli` exe, e.g. `R:/gitrepos/circuit-artist-cli/build/ca_cli.exe`; enables `check --ca` and `tests/test_ca_e2e.py`, which run the real game simulator and need a desktop session; scripts outside the game's assets that `Import "shared/..."` need `--ca-root <CA>/assets/default_mod`), `CASYNTH_YOSYS` (yosys exe; falls back to `yosys` on PATH), `CASYNTH_CA_REPO` (used by the tests to locate the CA clone, default `../circuit-artist`; the CLI itself takes `--level` paths).
 Also `--top NAME` (default `top`) on both commands; `check` takes `--vectors N` (default 256, random vectors beyond 16 input bits) and `--seed N`.
 `build` exits 0 on a passing final check, 1 on bad input/port mismatch/failed check, 2 if routing didn't converge.
 `out/` is git-ignored.
