@@ -20,6 +20,22 @@ def load(name="halfadder"):
     return nl, spec
 
 
+class DepthTest(unittest.TestCase):
+    def test_depths_iterative_deep_chain(self):
+        from casynth.place.initial import _depths
+        n = 3000
+        cells = [Cell("u%d" % i, "CA_INV", {"A": i, "Y": i + 1}) for i in range(n)]
+        nl = Netlist(cells, {"a": [0]}, {"y": [n]})
+        d = _depths(nl)
+        self.assertEqual([d["u%d" % i] for i in range(n)], list(range(n)))
+
+    def test_depths_loop_raises(self):
+        from casynth.place.initial import _depths
+        nl = Netlist([Cell("u0", "CA_INV", {"A": 1, "Y": 2}), Cell("u1", "CA_INV", {"A": 2, "Y": 1})], {}, {})
+        with self.assertRaises(ValueError):
+            _depths(nl)
+
+
 class PlaceTest(unittest.TestCase):
     def setUp(self):
         self.tiles = load_library()

@@ -113,6 +113,14 @@ class CheckTests(unittest.TestCase):
         self.assertEqual(len(r.failures), 1)
         self.assertIn("loop", r.failures[0])
 
+    def test_check_ignores_dont_care(self):
+        # INVERTER gives y = not a; case a=0 expects y=0 (wrong) but the bit is don't-care
+        spec = PortSpec([Port("a", 1, True), Port("y", 1, False)], [{"a": 0, "y": 0}], ["dc"], [{"y": 1}])
+        r = check(Bitmap.from_rows(INVERTER), spec)
+        self.assertTrue(r.ok, (r.issues, r.failures))
+        spec = PortSpec(spec.ports, spec.cases, spec.case_names, [{}])
+        self.assertFalse(check(Bitmap.from_rows(INVERTER), spec).ok)
+
     def test_wrong_function_fails(self):
         spec = PortSpec([Port("a", 1, True), Port("y", 1, False)], [{"a": 0, "y": 0}], ["zero"])
         r = check(Bitmap.from_rows(INVERTER), spec)

@@ -21,24 +21,36 @@ def _depths(nl: Netlist) -> dict[str, int]:
         for pin in CELL_TYPES[cell.type].outputs:
             driver[cell.pins[pin]] = cell
     depth: dict[str, int] = {}
+    state: dict[str, int] = {}  # absent = unseen, 1 = on the stack, 2 = done
 
-    def visit(cell, active):
-        if cell.name in depth:
-            return depth[cell.name]
-        if cell.name in active:
-            raise ValueError("combinational loop through cell " + cell.name)
-        active.add(cell.name)
-        d = 0
-        for pin in CELL_TYPES[cell.type].inputs:
-            src = driver.get(cell.pins[pin])
-            if src is not None:
-                d = max(d, visit(src, active) + 1)
-        active.discard(cell.name)
-        depth[cell.name] = d
-        return d
-
-    for cell in nl.cells:
-        visit(cell, set())
+    for root in nl.cells:
+        if root.name in state:
+            continue
+        state[root.name] = 1
+        stack = [(root, iter(CELL_TYPES[root.type].inputs), 0)]
+        while stack:
+            cell, pins, d = stack[-1]
+            for pin in pins:
+                src = driver.get(cell.pins[pin])
+                if src is None:
+                    continue
+                if state.get(src.name) == 1:
+                    raise ValueError("combinational loop through cell " + src.name)
+                if state.get(src.name) == 2:
+                    d = max(d, depth[src.name] + 1)
+                    stack[-1] = (cell, pins, d)
+                    continue
+                stack[-1] = (cell, pins, d)
+                state[src.name] = 1
+                stack.append((src, iter(CELL_TYPES[src.type].inputs), 0))
+                break
+            else:
+                stack.pop()
+                depth[cell.name] = d
+                state[cell.name] = 2
+                if stack:
+                    pcell, ppins, pd = stack[-1]
+                    stack[-1] = (pcell, ppins, max(pd, d + 1))
     return depth
 
 

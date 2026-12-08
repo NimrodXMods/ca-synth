@@ -22,7 +22,7 @@ class Report:
 
 
 def _vectors(spec: PortSpec, netlist, count: int, seed: int):
-    """(name, input values, expected output values, problem) per test vector.
+    """(name, input values, expected output values, don't-care masks, problem) per test vector.
 
     `problem` is None, or why the vector cannot be run: an input value or an expected output is missing."""
     inputs = [p for p in spec.ports if p.is_input]
@@ -43,7 +43,8 @@ def _vectors(spec: PortSpec, netlist, count: int, seed: int):
             name = spec.case_names[i] if i < len(spec.case_names) and spec.case_names[i] else f"#{i}"
             values = {p.name: case[p.name] for p in inputs if p.name in case}
             expect = {k: v for k, v in case.items() if k in outputs}
-            yield name, values, expect, problem(name, values, expect)
+            masks = spec.masks[i] if i < len(spec.masks) else {}
+            yield name, values, expect, masks, problem(name, values, expect)
         return
     if netlist is None:
         raise ValueError("level has no test cases and no reference netlist was given")
@@ -62,29 +63,32 @@ def _vectors(spec: PortSpec, netlist, count: int, seed: int):
         try:
             expect = nlmod.evaluate(netlist, values)
         except (KeyError, ValueError) as e:
-            yield name, values, {}, f"case {name}: the reference netlist cannot be evaluated ({e!r})"
+            yield name, values, {}, {}, f"case {name}: the reference netlist cannot be evaluated ({e!r})"
             continue
         expect = {k: v for k, v in expect.items() if k in outputs}
-        yield name, values, expect, problem(name, values, expect)
+        yield name, values, expect, {}, problem(name, values, expect)
 
 
 def check(bmp: Bitmap, spec: PortSpec, netlist: nlmod.Netlist | None = None,
           vectors: int = 256, seed: int = 0) -> Report:
     all_tests = list(_vectors(spec, netlist, vectors, seed))
-    failures = [prob for _, _, _, prob in all_tests if prob]
-    tests = [(n, v, e) for n, v, e, prob in all_tests if not prob]
+    failures = [prob for *_, prob in all_tests if prob]
+    tests = [(n, v, e, m) for n, v, e, m, prob in all_tests if not prob]
     c = extract(bmp.padded(8))  # CA pads to a multiple of 8 before NAND detection
     issues = drc(c, spec)
     try:
-        got = evaluate_vectors(c, spec, [values for _, values, _ in tests])
+        got = evaluate_vectors(c, spec, [values for _, values, _, _ in tests])
     except CombLoop as e:
         failures.append(f"combinational loop: {e}")
         got = []
     widths = {p.name: p.width for p in spec.ports}
-    for (name, _, expect), result in zip(tests, got):
+    for (name, _, expect, masks), result in zip(tests, got):
         for port, want in expect.items():
             have = result[port]
-            if have != want:
+            mask = masks.get(port, 0)
+            if mask == (1 << widths[port]) - 1:
+                continue  # fully don't-care: anything passes, even an uncovered pin
+            if have is None or (have ^ want) & ~mask:
                 shown = "X" if have is None else format(have, "0%db" % widths[port])
                 failures.append(f"case {name}: {port} = {shown}, expected "
                                 f"{format(want, '0%db' % widths[port])}")

@@ -113,3 +113,56 @@ class TestMatchNetlist(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class TestDontCare(unittest.TestCase):
+    def comb(self, *lines):
+        return parse_level("comb_level[[" + chr(10) + chr(10).join(lines) + chr(10) + "]]")
+
+    def test_dont_care_output(self):
+        s = self.comb("conn out 1 CLK", "conn out 1 D", "conn out 1 E", "conn in 1 Q", "test 1 0 1 2")
+        self.assertEqual(s.cases, [{"CLK": 1, "D": 0, "E": 1, "Q": 0}])
+        self.assertEqual(s.masks, [{"Q": 1}])
+
+    def test_dont_care_per_bit(self):
+        s = self.comb("conn out 1 E", "conn in 4 Q", "test 1 1022", "test 1 2222", "test 1 0110")
+        self.assertEqual(s.cases[0]["Q"], 0b1000)
+        self.assertEqual(s.masks[0], {"Q": 0b0011})
+        self.assertEqual(s.masks[1], {"Q": 0b1111})
+        self.assertEqual(s.masks[2], {})
+        self.assertEqual(len(s.masks), len(s.cases))
+
+    def test_dont_care_input_rejected(self):
+        with self.assertRaises(PortSpecError) as cm:
+            self.comb("conn out 1 CLK", "conn in 1 Q", "test 2 0")
+        self.assertIn("CLK", str(cm.exception))
+
+    def test_width_zero_rejected(self):
+        with self.assertRaises(PortSpecError):
+            self.comb("conn out 0 A", "conn in 1 Q", "test 0 0")
+        with self.assertRaises(PortSpecError):
+            parse_ports_arg("a:in:0,y:out:1")
+
+
+@unittest.skipUnless(HAVE, "CA repo not available")
+class TestV2Levels(unittest.TestCase):
+    NAMES = ["latch_door", "dlatch", "dflipflop_with_enable", "dff_w_r", "register4",
+             "registerfile", "combo_detector", "photo", "npu1"]
+
+    def test_v2_levels_parse(self):
+        for n in self.NAMES:
+            with self.subTest(level=n):
+                spec = load_level(os.path.join(KERNELS, n + ".lua"))
+                self.assertTrue(spec.ports)
+                self.assertTrue(all(p.width > 0 for p in spec.ports))
+                if spec.cases:
+                    self.assertEqual(len(spec.masks), len(spec.cases))
+
+    def test_npu1_and_registerfile_ports(self):
+        npu = load_level(os.path.join(KERNELS, "npu1.lua"))
+        self.assertEqual(sig(npu), [("rst", True, 1), ("clk", True, 1), ("op", True, 2), ("data", True, 1),
+                                    ("reg1", True, 2), ("reg2", True, 2), ("y", False, 1)])
+        rf = load_level(os.path.join(KERNELS, "registerfile.lua"))
+        self.assertEqual(sig(rf), [("rst", True, 1), ("clk", True, 1), ("data", True, 1), ("waddr", True, 2),
+                                   ("write_enable", True, 1), ("y0", False, 1), ("y1", False, 1),
+                                   ("y2", False, 1), ("y3", False, 1)])

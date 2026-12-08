@@ -15,6 +15,9 @@ class PortSpec:
     ports: list
     cases: list = field(default_factory=list)  # list[dict[str, int]]: port name -> value (LSB = bit 0)
     case_names: list = field(default_factory=list)  # parallel to cases (may be empty)
+    # parallel to cases when there are cases: port name -> don't-care bit mask (bit set = don't care; those
+    # bits are 0 in `cases`). Only output ports appear; empty dict = the case has no don't-care bits.
+    masks: list = field(default_factory=list)
 
 
 def pin_positions(spec):
