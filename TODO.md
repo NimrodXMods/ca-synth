@@ -16,6 +16,13 @@
 - [ ] IO routing: inputs fan in along the north, outputs leave along the south (see AGENTS.md Decisions).
 - [ ] Timing: check net delay vs CA's 6000-tick limit; reset for sequential tiles (sim starts at X).
 
+## Later (v2+)
+- [ ] Sequential tiles: reference image of single-layer flip-flops and an RS latch (top half; bottom half is layer 2
+      of a 2-layer design): https://images.steamusercontent.com/ugc/11002962073593500034/3992045FEC1BD1B8F23558F4F93BB9B64C802E86/
+- [ ] Multi-layer output: CA supports up to 3 layers (`MAX_LAYERS`, common.h:19), stored as tiles of one PNG
+      (alpha-encoded magic, img.c:1170-1174), with per-layer wire R/C (`r_per_w`/`c_per_w`). Research how layers
+      interconnect before using them for routing. v1 is single-layer. (the user, 2026-12-07)
+
 ## Cleanup
 - [ ] `run.bat` `cd`s to stale `R:\gitrepos\nand-synth-example`.
 - [ ] README claims "two equivalent approaches" but the table lists one; `not_to_nand.v` is unused.

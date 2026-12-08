@@ -127,8 +127,10 @@ is unchecked, but if it is wire it merges A and B into one net by normal 4-conne
 ### Drivers, floating, loops
 - Two drivers (NAND outputs and/or Lua outputs) on one wire -> STATUS_CONFLICT, hard error
   (wire_graph.c:183-191).
-- Wire with no driver: gets fixed gate_delay 2 (dist_graph.c:422-427); its value stays at initial
-  value. All sockets/wires start UNDEFINED (X) (sim.c:376-391).
+- Wire with no driver: gets fixed gate_delay 2 (dist_graph.c:422-427) and is **driven to 0 at sim
+  start** (`dispatch_lone_wires`, sim.c:65-77, called sim.c:551) — usable as constant 0 (CA's own
+  shift1 solution does). Other sockets/wires start UNDEFINED (X) (sim.c:376-391). (Corrected 2026-12-07;
+  this line previously said driverless wires stay X.)
 - NAND truth table with X (sim.c:269-296): NAND(X,0)=1, NAND(X,1)=X, NAND(X,X)=X. So a floating
   input acts as X; feedback loops (latches) stay X until something forces a 0 -> use reset.
 - No combinational-loop detection (critical-path/SCC code is `#if 0`, sim.c:708-717). Loops just
