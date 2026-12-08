@@ -52,7 +52,7 @@ Anti-goals (a failure even if it "works")
 
 - **Sequential reference image** (the user's, linked in `TODO.md`):
   https://images.steamusercontent.com/ugc/11002962073593500034/3992045FEC1BD1B8F23558F4F93BB9B64C802E86/
-  (144x128 RGBA). Its second row of designs (roughly y 40-60) holds three **single-layer** cells, left to right: an
+  (144x128 RGBA). Its first row of designs holds three **single-layer** cells (correction 2026-12-08: the PNG is a 2-layer CA image; the second row closes its loops on layer 2, stored in the bottom half), left to right: an
   RS latch (inputs R, S; output Q), a gated D latch (inputs D, CLK = enable; output Q) and an edge-triggered D
   flip-flop (inputs DATA, CLK; output Q). The first row and the bottom half are a 2-layer variant (layer 1 / layer 2)
   and are not used in v2. There are no enable or reset variants.
