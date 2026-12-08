@@ -8,6 +8,7 @@ from pathlib import Path
 
 from casynth.common.celltypes import CELL_TYPES
 from casynth.common.netlist import evaluate
+from casynth.common.ports import match_netlist
 from casynth.portspec import load_level
 from casynth.synth import run
 from casynth.synth.read_json import read_yosys_json
@@ -19,6 +20,7 @@ EXAMPLES = ROOT / "examples"
 CA_REPO = os.environ.get("CASYNTH_CA_REPO", str(ROOT.parent / "circuit-artist"))
 KERNELS = Path(CA_REPO) / "assets" / "default_mod" / "levels" / "kernels"
 HAVE_CA = KERNELS.is_dir()
+V2_STATEFUL = {"latch_door", "dlatch", "dflipflop_with_enable", "dff_w_r", "register4"}
 HAVE_YOSYS = run.find_yosys() is not None
 
 
@@ -107,10 +109,14 @@ class TestFixtures(unittest.TestCase):
     def test_all_fixtures_match_levels(self):
         fixtures = sorted(f for f in FIXTURES.glob("*.json") if f.stem not in ("gates_extra", "cell_dff"))
         # gates_extra and cell_dff have no kernel level
-        self.assertEqual(len(fixtures), 10)
+        self.assertEqual(len(fixtures), 15)
         for fx in fixtures:
             nl = read_yosys_json(fx)
-            assert_matches_level(self, nl, load_level(KERNELS / (fx.stem + ".lua")), fx.stem)
+            spec = load_level(KERNELS / (fx.stem + ".lua"))
+            if fx.stem in V2_STATEFUL:  # judged by the game; here only the ports must match
+                self.assertEqual(match_netlist(spec, nl), [], fx.stem)
+            else:
+                assert_matches_level(self, nl, spec, fx.stem)
 
 
 @unittest.skipUnless(HAVE_YOSYS and HAVE_CA, "yosys or CA repo not available")
@@ -222,10 +228,10 @@ class TestSynthSequential(unittest.TestCase):
 
 
 @unittest.skipUnless(HAVE_YOSYS, "yosys not available")
-class TestV1Resynthesis(unittest.TestCase):
-    def test_v1_examples_match_fixtures(self):
+class TestResynthesis(unittest.TestCase):
+    def test_examples_match_fixtures(self):
         examples = sorted(EXAMPLES.glob("*.v"))
-        self.assertEqual(len(examples), 10)
+        self.assertEqual(len(examples), 15)
         with tempfile.TemporaryDirectory() as tmp:
             for v in examples:
                 out = Path(tmp) / (v.stem + ".json")

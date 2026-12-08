@@ -13,6 +13,7 @@ CLI = find_ca_cli()
 CA_MOD = Path(KERNELS).parents[1]  # <CA>/assets/default_mod
 LEVELS = ["halfadder", "fulladder", "adder4bit", "decoder1", "decoder2", "decoder_2bit", "sevenseg",
           "shift1", "shift2", "barrel1"]
+V2_LEVELS = ["latch_door", "dlatch", "dflipflop_with_enable", "dff_w_r", "register4"]
 
 
 @unittest.skipUnless(CLI, "CASYNTH_CA_CLI not set")
@@ -26,6 +27,17 @@ class CaGameTest(unittest.TestCase):
                 code, out = run_main("build", ROOT / "examples" / (name + ".v"), "--level", level,
                                      "--netlist", FIX / (name + ".json"), "-o", png)
                 self.assertEqual(code, 0, out)
+                r = run_ca_cli(png, level, CLI)
+                self.assertEqual(r.verdict, "PASS", r.stdout + r.stderr)
+
+    def test_v2_memory_levels_pass_in_game(self):
+        for name in V2_LEVELS:
+            with self.subTest(level=name), tempfile.TemporaryDirectory() as tmp:
+                level = Path(KERNELS) / (name + ".lua")
+                png = Path(tmp) / (name + ".png")
+                code, out = run_main("build", ROOT / "examples" / (name + ".v"), "--level", level,
+                                     "--netlist", FIX / (name + ".json"), "-o", png)
+                self.assertEqual(code, 0, out)  # build itself runs the game when CASYNTH_CA_CLI is set
                 r = run_ca_cli(png, level, CLI)
                 self.assertEqual(r.verdict, "PASS", r.stdout + r.stderr)
 
