@@ -3,6 +3,8 @@
 Rules (circuit-artist/src): NAND(X,0)=1, NAND(X,1)=X (sim.c:269-296); a net with no driver is
 0 (dispatch_lone_wires, sim.c:65-77); an unconnected socket or level output pin stays X
 (sim.c:375-377). A net with two drivers is a DRC error; it is read as X here.
+CA's Lua side reads only the low bit of an output pin, so it sees X as 0 (sim.c:94-96); this
+checker reports X instead, and check() counts it as a failure (spec section 6.10, stricter than CA).
 
 All vectors are simulated at once: each net holds two bit masks over the vectors, `one` (known 1)
 and `zero` (known 0); a bit set in neither is X.
@@ -101,4 +103,9 @@ def evaluate_vectors(c: Circuit, spec: PortSpec,
 
 
 def evaluate_circuit(c: Circuit, spec: PortSpec, values: dict[str, int]) -> dict[str, int | None]:
+    """Output port values for one input vector; a port with any X bit is None.
+
+    CA's level would read such an X bit as 0; the checker deliberately treats an X output as a
+    failure instead (spec section 6.10), which is stricter than CA.
+    """
     return evaluate_vectors(c, spec, [values])[0]

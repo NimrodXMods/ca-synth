@@ -136,9 +136,14 @@ is unchecked, but if it is wire it merges A and B into one net by normal 4-conne
   (last_y + 4 + 4). In/out ports on the same side share the same y sequence, in declaration order.
 - A pin is a single pixel; it attaches to whatever wire covers it. Unconnected level pins are a
   soft error (flagged, not fatal) (wire_graph.c:169-180, 208-210).
-  An unconnected level output pin (PIN_IMG2LUA socket) keeps its initial UNDEFINED value
-  (sim.c:375-377), so the level reads X there; a level input pin's wire may also be read directly
-  by an output pin (one driver, legal; CA's shift solutions do this).
+  An uncovered level socket only sets `global_error_flags`, not `has_errors`, so the simulation
+  still runs (wire_graph.c:203-209). Its socket value stays at the initial S_BIT_UNDEFINED (= 2,
+  sim.h:25-30; sim.c:375-377), but `sim_port_read` packs only the low bit into the value
+  (sim.c:94-96) and `ReadPort`/`lua_pget` returns that value (lua_level.c:394-411), so **the level
+  reads an unwired output pin as 0**. The same holds for any output bit that is X internally.
+  ca-synth's checker deliberately treats X on a circuit output as a failure (spec section 6.10),
+  which is stricter than CA. A level input pin's wire may also be read directly by an output pin
+  (one driver, legal; CA's shift solutions do this).
 - Combinational levels (`shared/comb_level.lua` -> `easyAddTest`, CombinatorialTest:update) write
   the case's inputs, then on the next update compare every circuit-output port whose expected
   value is not nil; a `2...` token in a test line means "don't care" (`bits` returns nil).
