@@ -16,6 +16,10 @@ behavior comes only from pixel adjacency (connect vs. cross) and a fixed NAND pr
 **Source of truth for CA rules:** https://github.com/lets-all-be-stupid-forever/circuit-artist (a read-only clone is
 expected at `R:\gitrepos\circuit-artist`). The distilled rules with source citations are in
 `docs/research/ca-rules.md` — read it before touching anything that emits pixels.
+Player-side references (the user's own CA guides, and the Workshop with larger designs as PNGs; the user, 2026-12-07):
+https://steamcommunity.com/sharedfiles/filedetails/?id=3737821179,
+https://steamcommunity.com/sharedfiles/filedetails/?id=3737071077,
+https://steamcommunity.com/app/3139580/workshop/.
 
 **Status: broken, being redesigned.** Research for the redesign is in `docs/research/`:
 - `ca-rules.md` — wire/crossing/NAND/IO-pin/sim rules, and the bugs found in `ca_place_route.py`.
