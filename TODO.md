@@ -19,16 +19,17 @@
 Load each `out/<level>.png` on its level in CA and record level, commit and result (spec section 7).
 Earlier passes were on the pre-redesign tiles; the tiles were redrawn in a690ef9 (Task 14b), so every level,
 including halfadder and adder4bit, needs a re-test on the current tiles.
-- [ ] halfadder: re-test pending. Past: PASS on the build from 036b420 (RGB, loaded as noise but passed; the user,
+- [x] halfadder: PASS on the current tiles (build from a690ef9; out/*.png unchanged through 94ab110) (the user, 2026-12-07).
+      Past: PASS on the build from 036b420 (RGB, loaded as noise but passed; the user,
       2026-12-07); the RGBA rebuild from 3ce8ed6 loaded correctly (the user, 2026-12-07). Pre-redesign tiles.
 - [ ] adder4bit: re-test pending. Past: PASS on the build from 3ce8ed6 (the user, 2026-12-07). Pre-redesign tiles.
 - [ ] fulladder: pending
 - [ ] decoder1: pending
 - [ ] decoder2: pending
 - [ ] decoder_2bit: pending
-- [ ] sevenseg: pending
-- [ ] shift1: pending
-- [ ] shift2: pending
+- [x] sevenseg: PASS on the current tiles (build from a690ef9; out/*.png unchanged through 94ab110) (the user, 2026-12-07)
+- [x] shift1: PASS on the current tiles (build from a690ef9; out/*.png unchanged through 94ab110) (the user, 2026-12-07)
+- [x] shift2: PASS on the current tiles (build from a690ef9; out/*.png unchanged through 94ab110) (the user, 2026-12-07)
 - [ ] barrel1: pending
 
 ## Later (v2+)
