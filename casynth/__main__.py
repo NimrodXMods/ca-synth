@@ -1,6 +1,6 @@
 """casynth CLI: `build` a Verilog design into a CA PNG for a level, or `check` a PNG against a level.
 
-The only module that imports several components. Everything is printed to stdout, ASCII only.
+The only module that imports several components. Messages and reports go to stdout, ASCII only (argparse usage errors go to stderr).
 Exit codes: 0 = the final check passes; 1 = bad input, port mismatch, synthesis error or failed check;
 2 = routing did not converge.
 """
@@ -96,10 +96,12 @@ def _parser() -> argparse.ArgumentParser:
                    help="widen-and-retry rounds after a routing failure (default: 6; not used yet)")
     b.add_argument("-v", "--verbose", action="store_true")
 
-    c = sub.add_parser("check", help="check a PNG against a level (other options go to the checker: "
-                                     "--vectors N, --seed N)")
+    c = sub.add_parser("check", help="check a PNG against a level")
     c.add_argument("png")
     _add_spec_args(c)
+    c.add_argument("--vectors", type=int, default=256,
+                   help="random vectors when checking against --netlist beyond 16 input bits (default: 256)")
+    c.add_argument("--seed", type=int, default=0, help="seed of those vectors (default: 0)")
     return ap
 
 
@@ -156,7 +158,7 @@ def build(args) -> int:
     return 0 if report.ok else 1
 
 
-def check_png(args, rest: list[str]) -> int:
+def check_png(args) -> int:
     spec = _load_spec(args)
     nl = _read_netlist(args.netlist, args.top) if args.netlist else None
     try:
@@ -167,18 +169,16 @@ def check_png(args, rest: list[str]) -> int:
         say(f"error: {args.png}: {MULTILAYER_MSG}")
         return 1
     try:
-        return checker.main([args.png] + rest, spec, nl)
+        return checker.main([args.png, "--vectors", str(args.vectors), "--seed", str(args.seed)], spec, nl)
     except ValueError as e:  # a level without test cases and no --netlist
         raise CliError(str(e))
 
 
 def main(argv: list[str] | None = None) -> int:
     ap = _parser()
-    args, rest = ap.parse_known_args(argv)
-    if args.cmd == "build" and rest:
-        ap.error("unrecognized arguments: " + " ".join(rest))
+    args = ap.parse_args(argv)
     try:
-        return build(args) if args.cmd == "build" else check_png(args, rest)
+        return build(args) if args.cmd == "build" else check_png(args)
     except CliError as e:
         say(f"error: {e}")
         return 1
