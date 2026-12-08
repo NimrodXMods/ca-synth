@@ -1,8 +1,8 @@
 # TODO
 
 ## Next
-- [ ] IO pin layout input: accept a port spec (name, width, direction, declaration order) — e.g. parsed from a
-      level's `_Setup()` or given on the command line — and compute pin pixels per AGENTS.md; check the
+- [ ] IO pin layout input: accept a port spec (name, width, direction, declaration order) â€” e.g. parsed from a
+      level's `_Setup()` or given on the command line â€” and compute pin pixels per AGENTS.md; check the
       design's top-level ports match it.
 - [ ] Pixel-rule checker (Python, stdlib + Pillow): extract nets, crossings, NANDs from a PNG per `ca-rules.md`;
       use it as the test oracle for everything below.
