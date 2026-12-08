@@ -74,8 +74,7 @@ class TileTests(unittest.TestCase):
         self.assertEqual(t.pins["Y"], TilePin("Y", 8, 2, True))
 
     def test_all_tiles_validate(self):
-        self.assertEqual(set(self.lib),
-                         {"CA_NAND2", "CA_INV", "CA_BUF", "CA_TIE0", "CA_TIE1"})
+        self.assertEqual(set(self.lib), set(CELL_TYPES))
         for name, t in self.lib.items():
             for o in range(8):
                 with self.subTest(cell=name, o=o):
@@ -113,6 +112,13 @@ class TileTests(unittest.TestCase):
                     v = dict(zip(ct.inputs, bits))
                     with self.subTest(cell=name, o=o, inputs=v):
                         self.assertEqual(eval_tile(ot, v), ct.func(v))
+
+    def test_nand_count_matches(self):
+        for name, ct in CELL_TYPES.items():
+            with self.subTest(cell=name):
+                self.assertIn(name, sorted(self.lib))
+                c, _ = _wired(self.lib[name])
+                self.assertEqual(len(c.nands), ct.nands)
 
     def test_oriented_pins_stay_even(self):
         for name, t in self.lib.items():
