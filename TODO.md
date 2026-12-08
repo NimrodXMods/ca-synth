@@ -18,6 +18,11 @@
       (`casynth/place/rows.py`); the site grid is gone.
 - [ ] Timing: check net delay vs CA's 6000-tick limit (no v2 level hit `TOOSLOW`; `npu1`, 62 cells, passes).
       Reset for sequential tiles: the memory levels start with reset rows or `2` outputs; all 9 pass in the game.
+      Flip-flops and latches power up X, not 0: a row expecting 0 before any clock edge passes only because CA reads
+      an X output as 0 (docs/research/ca-rules.md, IO pins). `npu1`'s first row (rst=1, clk=0, y=0) is one; the
+      reset itself is first exercised by the clk=1 row after it.
+- [ ] Timing margin: `combo_detector`'s shift-chain hold margin against clock skew is unmeasured. It passes in the game,
+      but a different placement or routing could change the skew and break it.
 
 ## v1 manual acceptance (CA Steam beta v1.1)
 Load each `out/<level>.png` on its level in CA and record level, commit and result (spec section 7).

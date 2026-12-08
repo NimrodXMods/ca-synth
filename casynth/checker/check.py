@@ -71,13 +71,16 @@ def _vectors(spec: PortSpec, netlist, count: int, seed: int):
 
 
 def check(bmp: Bitmap, spec: PortSpec, netlist: nlmod.Netlist | None = None,
-          vectors: int = 256, seed: int = 0, functional: bool = True) -> Report:
+          vectors: int = 256, seed: int = 0, functional: bool | None = True) -> Report:
     """Extraction + DRC, and (functional=True) evaluation of the test vectors. A design with state cannot be
-    evaluated as NAND logic: functional=False skips the vectors; the game judges it."""
+    evaluated as NAND logic: functional=False skips the vectors; the game judges it. functional=None decides from
+    the image: a loop through NAND gates (state, or a combinational loop) skips them."""
+    c = extract(bmp.padded(8))  # CA pads to a multiple of 8 before NAND detection
+    if functional is None:
+        functional = not _has_loop(c)
     all_tests = list(_vectors(spec, netlist, vectors, seed)) if functional else []
     failures = [prob for *_, prob in all_tests if prob]
     tests = [(n, v, e, m) for n, v, e, m, prob in all_tests if not prob]
-    c = extract(bmp.padded(8))  # CA pads to a multiple of 8 before NAND detection
     issues = drc(c, spec)
     try:
         got = evaluate_vectors(c, spec, [values for _, values, _, _ in tests]) if functional else []
@@ -101,8 +104,12 @@ def check(bmp: Bitmap, spec: PortSpec, netlist: nlmod.Netlist | None = None,
 
 def has_feedback(bmp: Bitmap) -> bool:
     """True if the extracted circuit has a loop through NAND gates (state, or a combinational loop)."""
+    return _has_loop(extract(bmp.padded(8)))
+
+
+def _has_loop(c) -> bool:
     try:
-        _nand_order(extract(bmp.padded(8)))
+        _nand_order(c)
     except CombLoop:
         return True
     return False
@@ -119,7 +126,8 @@ def format_report(r: Report, limit: int = 20) -> str:
     return "\n".join(lines)
 
 
-def main(argv: list[str], spec: PortSpec, netlist: nlmod.Netlist | None = None, functional: bool = True) -> int:
+def main(argv: list[str], spec: PortSpec, netlist: nlmod.Netlist | None = None,
+         functional: bool | None = True) -> int:
     """`check <png>`; the CLI resolves --level/--ports/--netlist into `spec` and `netlist`."""
     ap = argparse.ArgumentParser(prog="casynth check")
     ap.add_argument("png")

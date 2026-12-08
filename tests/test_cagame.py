@@ -176,10 +176,6 @@ class CheckCaTest(unittest.TestCase):
         self.assertNotIn("no result", out)
 
 
-if __name__ == "__main__":
-    unittest.main()
-
-
 DFF_LEVEL = ROOT / "tests" / "ca_levels" / "cell_dff.lua"
 DFF_NETLIST = FIX / "cell_dff.json"
 
@@ -195,23 +191,25 @@ class BuildGameTest(unittest.TestCase):
         self.png = self.tmp / "out.png"
 
     def fake(self, stdout, code):
+        """A fake ca_cli (an argv list) that prints `stdout` and exits with `code`."""
         (self.tmp / "out.txt").write_text(stdout, encoding="utf-8")
         (self.tmp / "out.txt.code").write_text(str(code))
-        return " ".join([sys.executable, str(self.tmp / "fake.py"), str(self.tmp / "out.txt")])
+        return [sys.executable, str(self.tmp / "fake.py"), str(self.tmp / "out.txt")]
 
-    def build(self, *extra, cli=None, netlist=DFF_NETLIST, level=DFF_LEVEL):
-        env = {"CASYNTH_CA_CLI": cli} if cli else {}
-        args = ["build", ROOT / "examples" / "halfadder.v", "--level", level, "--netlist", netlist,
-                "-o", self.png, *extra]
-        with mock.patch.dict(os.environ, env):
+    def run_with(self, cli, *args):
+        """run_main(*args) with CASYNTH_CA_CLI unset (cli None), or naming an existing exe while run_ca_cli runs cli."""
+        with mock.patch.dict(os.environ, {"CASYNTH_CA_CLI": sys.executable} if cli else {}):
             if not cli:
                 os.environ.pop("CASYNTH_CA_CLI", None)
-            if cli:  # the fake is "python fake.py out.txt": run_ca_cli takes a list
-                real = run_ca_cli
-                with mock.patch("casynth.__main__.run_ca_cli",
-                                side_effect=lambda png, script, c, **kw: real(png, script, cli.split(" "), **kw)):
-                    return run_main(*args)
-            return run_main(*args)
+                return run_main(*args)
+            real = run_ca_cli
+            with mock.patch("casynth.__main__.run_ca_cli",
+                            side_effect=lambda png, script, c, **kw: real(png, script, cli, **kw)):
+                return run_main(*args)
+
+    def build(self, *extra, cli=None, netlist=DFF_NETLIST, level=DFF_LEVEL):
+        return self.run_with(cli, "build", ROOT / "examples" / "halfadder.v", "--level", level,
+                             "--netlist", netlist, "-o", self.png, *extra)
 
     def test_sequential_skips_functional(self):
         code, out = self.build()
@@ -264,12 +262,62 @@ class BuildGameTest(unittest.TestCase):
     def test_check_ca_without_netlist_skips_functional_on_loop(self):
         self.build()  # writes the one-DFF PNG (exit 3, no game)
         self.assertTrue(has_feedback(Bitmap.from_png(self.png)))
-        cli = self.fake("RESULT: PASS ticks=9\n", 0)
-        real = run_ca_cli
-        with mock.patch.dict(os.environ, {"CASYNTH_CA_CLI": cli}), \
-                mock.patch("casynth.__main__.run_ca_cli",
-                           side_effect=lambda png, script, c, **kw: real(png, script, cli.split(" "), **kw)):
-            code, out = run_main("check", self.png, "--level", DFF_LEVEL, "--ca")
+        code, out = self.run_with(self.fake("RESULT: PASS ticks=9\n", 0),
+                                  "check", self.png, "--level", DFF_LEVEL, "--ca")
         self.assertEqual(code, 0, out)
         self.assertIn("functional: not checked", out)
         self.assertIn("CA: RESULT: PASS ticks=9", out)
+
+    def test_check_netlist_with_state_unverified_exit3(self):  # I1
+        self.build()
+        code, out = self.run_with(None, "check", self.png, "--level", DFF_LEVEL, "--netlist", DFF_NETLIST)
+        self.assertEqual(code, 3, out)
+        self.assertIn("check: PASS", out)
+        self.assertIn("functional: not checked", out)
+        self.assertIn("UNVERIFIED: set CASYNTH_CA_CLI and rerun with --ca to judge this design in the game", out)
+
+    def test_check_netlist_with_state_ca_runs_game(self):  # I1, with --ca
+        self.build()
+        code, out = self.run_with(self.fake("RESULT: PASS ticks=4\n", 0),
+                                  "check", self.png, "--level", DFF_LEVEL, "--netlist", DFF_NETLIST, "--ca")
+        self.assertEqual(code, 0, out)
+        self.assertIn("CA: RESULT: PASS ticks=4", out)
+        self.assertNotIn("UNVERIFIED", out)
+
+    def test_check_without_netlist_loop_unverified_exit3(self):  # I2
+        self.build()
+        code, out = self.run_with(None, "check", self.png, "--level", DFF_LEVEL)
+        self.assertEqual(code, 3, out)
+        self.assertNotIn("combinational loop", out)
+        self.assertIn("functional: not checked", out)
+        self.assertIn("UNVERIFIED", out)
+
+    def test_check_ports_without_cases_loop_unverified_exit3(self):  # I2: no test cases, no netlist (as npu1)
+        self.build()
+        code, out = self.run_with(None, "check", self.png, "--ports", "d:in:1,c:in:1,q:out:1")
+        self.assertEqual(code, 3, out)
+        self.assertNotIn("no test cases", out)
+        self.assertIn("UNVERIFIED", out)
+
+    def test_build_state_missing_ca_cli_fails_up_front(self):  # m1
+        missing = str(self.tmp / "no_such_ca_cli.exe")
+        with mock.patch.dict(os.environ, {"CASYNTH_CA_CLI": missing}):
+            code, out = run_main("build", ROOT / "examples" / "halfadder.v", "--level", DFF_LEVEL,
+                                 "--netlist", DFF_NETLIST, "-o", self.png)
+        self.assertEqual(code, 1, out)
+        self.assertIn("error: CASYNTH_CA_CLI " + missing + " does not exist", out)
+        self.assertNotIn("cells:", out)  # stopped before place and route
+        self.assertFalse(self.png.exists())
+
+    def test_build_ca_missing_ca_cli_fails_up_front(self):  # m1, --ca
+        missing = str(self.tmp / "no_such_ca_cli.exe")
+        with mock.patch.dict(os.environ, {"CASYNTH_CA_CLI": missing}):
+            code, out = run_main("build", ROOT / "examples" / "halfadder.v", "--level", DFF_LEVEL,
+                                 "--netlist", DFF_NETLIST, "-o", self.png, "--ca")
+        self.assertEqual(code, 1, out)
+        self.assertIn("error: CASYNTH_CA_CLI " + missing + " does not exist", out)
+        self.assertFalse(self.png.exists())
+
+
+if __name__ == "__main__":
+    unittest.main()

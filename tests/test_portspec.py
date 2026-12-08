@@ -111,10 +111,6 @@ class TestMatchNetlist(unittest.TestCase):
             self.assertEqual(len([m for m in msgs if f"'{name}'" in m and word in m]), 1, (name, msgs))
 
 
-if __name__ == "__main__":
-    unittest.main()
-
-
 class TestDontCare(unittest.TestCase):
     def comb(self, *lines):
         return parse_level("comb_level[[" + chr(10) + chr(10).join(lines) + chr(10) + "]]")
@@ -166,3 +162,7 @@ class TestV2Levels(unittest.TestCase):
         self.assertEqual(sig(rf), [("rst", True, 1), ("clk", True, 1), ("data", True, 1), ("waddr", True, 2),
                                    ("write_enable", True, 1), ("y0", False, 1), ("y1", False, 1),
                                    ("y2", False, 1), ("y3", False, 1)])
+
+
+if __name__ == "__main__":
+    unittest.main()

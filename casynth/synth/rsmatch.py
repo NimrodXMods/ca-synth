@@ -18,9 +18,11 @@ _MAX_LEAVES = 4
 def recognize_rs_latches(nl: Netlist, max_cone: int = 8) -> Netlist:
     """A copy of nl where each CA_DLATCH whose E and D, as functions of exactly two signals a and b, are
     E = a | b and D = 1 when only a is high, D = 0 when only b is high, is a CA_RSLATCH(S=a, R=b) (same name and
-    Q net). The cones are the combinational cells behind E and D, stopping at circuit inputs, undriven nets and
-    sequential outputs (the leaves); a cone with more than max_cone cells or more than _MAX_LEAVES leaves is left
-    alone. "Depends on" is functional: a leaf counts if flipping it changes E, or D while E = 1.
+    Q net). Only latches yosys mapped (`$`-prefixed names) are considered: a CA_DLATCH the user instantiated by
+    name passes through untouched (spec section 5.2). The cones are the combinational cells behind E and D,
+    stopping at circuit inputs, undriven nets and sequential outputs (the leaves); a cone with more than max_cone
+    cells or more than _MAX_LEAVES leaves is left alone. "Depends on" is functional: a leaf counts if flipping it
+    changes E, or D while E = 1.
     Cone cells whose outputs no longer have readers (cells or output ports) are removed; shared logic stays.
 
     The input a = b = 1 is a don't-care (spec section 5.2): Verilog gives one of S and R priority, while the
@@ -44,8 +46,8 @@ def recognize_rs_latches(nl: Netlist, max_cone: int = 8) -> Netlist:
     replaced: dict[str, Cell] = {}
     removed: set[str] = set()
     for latch in nl.cells:
-        if latch.type != "CA_DLATCH":
-            continue
+        if latch.type != "CA_DLATCH" or not latch.name.startswith("$"):
+            continue  # yosys names the latches it maps `$...`; a latch the user instantiated keeps its name
         e, d = latch.pins["E"], latch.pins["D"]
         cone = _cone(driver, (e, d), max_cone)
         if cone is None:

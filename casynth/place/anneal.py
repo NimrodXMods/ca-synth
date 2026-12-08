@@ -31,7 +31,7 @@ from casynth.common.netlist import IO, Netlist, net_terminals
 from casynth.common.ports import PortSpec, pin_positions
 from casynth.common.tile import Tile
 from casynth.place import PlaceParams
-from casynth.place.rows import RowPlan, layout, origin, target_width
+from casynth.place.rows import RowPlan, layout, origin, round_up_even, target_width
 
 SUPPLY = 0.5  # routable wire length per free pixel of area (the 2-px lattice holds 1.0 in h + v; half is usable)
 T0_SCALE = 0.3  # start temperature / sigma of relative random-move costs (VPR: 20, from a random start)
@@ -145,7 +145,7 @@ class _Model:
         self.offsets = [[{p.name: (p.x, p.y) for p in oriented[t][o].pins.values()} for o in range(8)]
                         for t in types]  # cell -> orientation -> pin -> (dx, dy)
         self.raw = [[(oriented[t][o].w, oriented[t][o].h) for o in range(8)] for t in types]
-        self.esize = [[transformed_size(tiles[t].w + tiles[t].w % 2, tiles[t].h + tiles[t].h % 2, o)
+        self.esize = [[transformed_size(round_up_even(tiles[t].w), round_up_even(tiles[t].h), o)
                        for o in range(8)] for t in types]
 
         self.rows = [[(index[name], o) for name, o in row] for row in plan.rows]

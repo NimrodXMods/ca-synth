@@ -56,19 +56,22 @@ Requires Python 3.10+ and Pillow; yosys via OSS CAD Suite for synthesis.
 
 ```bat
 set CASYNTH_YOSYS=R:/oss-cad-suite/bin/yosys.exe
-python -m casynth build examples/halfadder.v --level ..\circuit-artist\assets\default_mod\levels\kernels\halfadder.lua -o out\halfadder.png [--netlist J] [--nand-only] [--seed N] [--max-retries N] [--ca [--ca-root R]] [-v]
-python -m casynth check out\halfadder.png (--level L | --ports "a:in:1,b:in:1,s:out:1") [--netlist J]
+python -m casynth build examples/halfadder.v --level ..\circuit-artist\assets\default_mod\levels\kernels\halfadder.lua -o out\halfadder.png [--netlist J] [--nand-only] [--seed N] [--max-retries N] [--ca] [--ca-root R] [-v]
+python -m casynth check out\halfadder.png (--level L | --ports "a:in:1,b:in:1,s:out:1") [--netlist J] [--ca] [--ca-root R]
 python -m unittest discover -s tests -t . -v
 python -m casynth check out\halfadder.png --level L --ca [--ca-root <CA>/assets/default_mod]   (real game via ca_cli; needs CASYNTH_CA_CLI)
 ```
 
 Env vars: `CASYNTH_CA_CLI` (path to the fork's `ca_cli` exe, e.g. `R:/gitrepos/circuit-artist-cli/build/ca_cli.exe`; enables `check --ca` and `tests/test_ca_e2e.py`, which run the real game simulator and need a desktop session; `run_ca_cli` passes `--root` automatically when the level script sits under a `default_mod` directory (e.g. the CA clone's kernels); scripts elsewhere that `Import "shared/..."` need `--ca-root <CA>/assets/default_mod`), `CASYNTH_YOSYS` (yosys exe; falls back to `yosys` on PATH), `CASYNTH_CA_REPO` (used by the tests to locate the CA clone, default `../circuit-artist`; the CLI itself takes `--level` paths).
 Also `--top NAME` (default `top`) on both commands; `check` takes `--vectors N` (default 256, random vectors beyond 16 input bits) and `--seed N`.
-`build` exits 0 on a passing final check, 1 on bad input/port mismatch/failed check (or game FAIL / CIRCUIT_ERROR /
-LUA_ERROR), 2 if routing didn't converge, 3 **unverified**: a design with state (any flip-flop/latch cell) whose PNG
-was written but `CASYNTH_CA_CLI` is not set. For a design with state the final check is the game, so `build` needs
-`--level`: with `--ports` alone it is refused once synthesis (or `--netlist`) shows state, before placement.
-`build --ca` sends a combinational design to the game too.
+`build` and `check` exit 0 on a passing final check; 1 on bad input/port mismatch/failed check, or a game verdict
+other than PASS (FAIL, CIRCUIT_ERROR, LUA_ERROR, TIMEOUT, ABORTED, or no `RESULT:` line); 2 (`build`) if routing
+didn't converge; 3 **unverified**: a design with state passed extraction and DRC but the game did not judge it
+(`build`: `CASYNTH_CA_CLI` is not set; `check`: no `--ca`). For a design with state the final check is the game, so
+`build` needs `--level`: with `--ports` alone it is refused once synthesis (or `--netlist`) shows state, before
+placement; a `CASYNTH_CA_CLI` that names no existing file is refused at the same point. `build --ca` sends a
+combinational design to the game too. `--ca-root` is independent of `--ca`: `build` also uses it when it judges a
+design with state without `--ca`.
 `CA: RESULT: ...` / `CA| ...` lines show the game's verdict and output.
 `out/` is git-ignored.
 
@@ -88,13 +91,20 @@ flip-flops, async set/reset and initial values (`reg q = 0`) fail with a clear `
 synchronous reset). yosys folds an inverted clock into a negative-edge flip-flop (`posedge ~(a | b)` becomes
 `$_DFF_N_`): instantiate the gate (`CA_NOR2`) to keep the clock positive (`examples/combo_detector.v`). Every cell
 in `casynth/synth/ca_cells_lib.v` can be instantiated by name (`CA_RSLATCH u(.S(s), .R(r), .Q(q));`) and passes
-through synthesis untouched. `rsmatch` recognises a plain `always @*` set/reset latch only when S and R are direct
-signals (circuit inputs or flip-flop/latch outputs); a computed S/R stays a `CA_DLATCH` with E = S|R, D = S, which
-races in the game: instantiate `CA_RSLATCH` there. The logic-depth DFS treats sequential outputs like circuit inputs
-(depth 0), so feedback through a flip-flop is not a loop. The checker cannot simulate state (extraction + DRC only,
-`functional: not checked`); the game judges. Clocked levels change data in a CLK=0 row and raise CLK in the next row,
+through synthesis untouched (technology primitives by name; the user, 2026-12-08); `rsmatch` only looks at latches
+yosys mapped (cell names starting `$`), never at a user's instance. `rsmatch` (RS-latch recognition; the user,
+2026-12-08) recognises a plain `always @*` set/reset latch only when S and R are direct signals (circuit inputs or
+flip-flop/latch outputs); a computed S/R stays a `CA_DLATCH` with E = S|R, D = S, which races in the game:
+instantiate `CA_RSLATCH` there. The logic-depth DFS treats sequential outputs like circuit inputs (depth 0), so
+feedback through a flip-flop is not a loop. The checker cannot simulate state (extraction + DRC only,
+`functional: not checked`); the game judges (option A; the user, 2026-12-08). `check` treats a design as having
+state when `--netlist` has a sequential cell or, without `--netlist`, when the PNG has a loop through NAND gates (so
+a true combinational loop is reported unverified too, not as a failure). Clocked levels change data in a CLK=0 row and raise CLK in the next row,
 so logic in front of D has a whole row to settle; levels without a clock (`photo`, `combo_detector`) need a clock
-derived from an input that does not race D (see those examples).
+derived from an input that does not race D (see those examples). Power-up: flip-flops and latches start X
+(unknown), not 0, and CA reads an X output bit as 0 (`docs/research/ca-rules.md`, IO pins and loops). A test row
+that expects 0 before any clock edge passes only because of that read: `npu1`'s first row (rst=1, clk=0, y=0)
+is such a row, so it says nothing about the reset path.
 
 **Row placement (v2):** cells sit in rows, each in its own rectangle (tile + gutter), row height = its tallest cell
 (the user, 2026-12-08); initial rows by logic depth (left to right); the annealer swaps/moves/rotates cells with
@@ -126,6 +136,14 @@ Spec: `docs/superpowers/specs/2026-12-07-ca-cli-design.md`; plan: `docs/plans/20
   design, counting game FAILs, routing failures and any other failed attempt. It then reports the last Verilog, the
   last PNG, the full output of the last `ca_cli` run, and one line per attempt. It stops early if a failure repeats
   unchanged after a fix that should have changed it, since that suggests a tool or game glitch.
+- The game judges designs with state (option A; the user, 2026-12-08): the Python checker does extraction and DRC
+  only for them, and `build`/`check` never report one as passing unless `ca_cli` ran it and said PASS; without the
+  game they exit 3 (unverified).
+- Sequential cells (the user, 2026-12-08): set/reset latches written as plain `always @*` are recognised as
+  `CA_RSLATCH` (`rsmatch`); every CA cell can also be instantiated by name as a technology primitive and passes
+  through synthesis untouched.
+- Row placement (the user, 2026-12-08): cells sit in rows, each in its own rectangle, row height = its tallest cell;
+  the annealer has no area term other than the row-balance term.
 
 ## Standing policies
 

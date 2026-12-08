@@ -4,7 +4,7 @@ import copy
 
 from casynth.common.geometry import transformed_size
 from casynth.common.layout import PIN_STRIP, Node
-from casynth.place.rows import RowPlan
+from casynth.place.rows import RowPlan, round_up_even
 
 STEP_PX = 4  # growth of one gap per widening round (even, so cells stay on even pixels)
 
@@ -35,7 +35,7 @@ def widen(plan: RowPlan, pl, overused: list[Node], nl, tiles, params) -> RowPlan
     def box(name):
         c = pl.cells[name]
         t = tiles[types[name]]
-        w, h = transformed_size(t.w + t.w % 2, t.h + t.h % 2, c.o)
+        w, h = transformed_size(round_up_even(t.w), round_up_even(t.h), c.o)
         return c.x, c.y, w, h
 
     boxes = [[box(name) for name, _ in row] for row in plan.rows]

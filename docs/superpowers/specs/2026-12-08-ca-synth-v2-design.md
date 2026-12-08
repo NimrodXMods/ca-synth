@@ -1,6 +1,6 @@
 # ca-synth v2 — row placement and sequential cells — design
 
-**Status:** draft for the user's review (2026-12-08); builder check done.
+**Status:** approved by the user (2026-12-08); builder check done.
 **Builds on:** v1 (`docs/superpowers/specs/2026-12-07-ca-synth-v1-design.md`, all 10 kernel levels pass in CA) and the
 `ca_cli` real-game runner (`docs/superpowers/specs/2026-12-07-ca-cli-design.md`; `casynth/cagame`,
 `check --ca`, env `CASYNTH_CA_CLI`).

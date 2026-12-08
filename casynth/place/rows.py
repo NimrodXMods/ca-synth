@@ -18,7 +18,8 @@ class RowPlan:
     top_gap: int = 0  # extra px above the first row, even (widen grows it)
 
 
-def _even(n: int) -> int:
+def round_up_even(n: int) -> int:
+    """n rounded up to an even number (cells sit on the 2-px routing lattice)."""
     return n + (n % 2)
 
 
@@ -35,8 +36,8 @@ def target_width(nl, tiles, params) -> int:
     """
     sizes = cell_sizes(nl, tiles).values()
     g = params.gutter_px
-    area = sum((_even(w) + g) * (_even(h) + g) for w, h in sizes)
-    widest = max((_even(w) + g for w, _ in sizes), default=0)
+    area = sum((round_up_even(w) + g) * (round_up_even(h) + g) for w, h in sizes)
+    widest = max((round_up_even(w) + g for w, _ in sizes), default=0)
     return max(int(math.sqrt(area)), widest)
 
 
@@ -76,7 +77,7 @@ def _layout_plan(plan, nl, tiles, params):
     x0, y0 = origin(plan, params)
 
     def size(name, o):
-        return transformed_size(_even(sizes[name][0]), _even(sizes[name][1]), o)
+        return transformed_size(round_up_even(sizes[name][0]), round_up_even(sizes[name][1]), o)
 
     return layout(plan.rows, size, lambda name: plan.cell_gap.get(name, 0), plan.row_gap, x0, y0,
                   params.gutter_px)
@@ -104,7 +105,7 @@ def pack(plan, nl, tiles, params):
 def initial_placement(nl, tiles, spec, params) -> RowPlan:
     """Rows from v1's depth columns: v1 row r becomes a row, cells ordered by depth; long rows are split."""
     sizes = cell_sizes(nl, tiles)
-    pitch_y = max((_even(h) for _, h in sizes.values()), default=2) + params.gutter_px
+    pitch_y = max((round_up_even(h) for _, h in sizes.values()), default=2) + params.gutter_px
     order = depth_order(nl, spec, depths(nl), params.margin_top_px, pitch_y)
     by_row: dict[int, list] = {}
     for name, (c, r) in order.items():
@@ -113,7 +114,7 @@ def initial_placement(nl, tiles, spec, params) -> RowPlan:
     rows = []
     for r in sorted(by_row):
         names = [n for _, n in sorted(by_row[r])]
-        pitch = {n: _even(sizes[n][0]) + params.gutter_px for n in names}
+        pitch = {n: round_up_even(sizes[n][0]) + params.gutter_px for n in names}
         total = sum(pitch.values())
         chunks = max(1, math.ceil(total / target))
         share = total / chunks
