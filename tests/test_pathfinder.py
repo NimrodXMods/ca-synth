@@ -1,0 +1,168 @@
+import unittest
+from collections import defaultdict
+
+from casynth.cells.library import load_library
+from casynth.common.layout import PlacedCell, Placement
+from casynth.common.netlist import Cell, Netlist
+from casynth.common.ports import Port, PortSpec
+from casynth.route.astar import resources_used
+from casynth.route.lattice import Lattice, build_lattice
+from casynth.route.pathfinder import RouteParams, RoutingFailed, route_all
+
+
+class GridLattice(Lattice):
+    """Hand-built lattice: a bare grid with blocked nodes and several nets' terminals."""
+
+    def __init__(self, ni, nj, terminals, blocked=(), open_only=None):
+        super().__init__(ni, nj)
+        self.terminals = {net: list(t) for net, t in terminals.items()}
+        self._blocked = set(blocked)
+        if open_only is not None:
+            self._blocked |= {(i, j) for i in range(ni) for j in range(nj)} - set(open_only)
+
+
+def adjacency(edges):
+    adj = defaultdict(set)
+    for u, v in edges:
+        adj[u].add(v)
+        adj[v].add(u)
+    return adj
+
+
+def corridor_lattice():
+    """Three W-E nets on rows 3, 4, 5; a 3-node-thick wall (i = 5..7) open only at rows 0, 4 and 8."""
+    gaps = {0, 4, 8}
+    wall = {(i, j) for i in range(5, 8) for j in range(9) if j not in gaps}
+    terms = {1: [(0, 4), (12, 4)], 2: [(0, 3), (12, 3)], 3: [(0, 5), (12, 5)]}
+    return GridLattice(13, 9, terms, blocked=wall)
+
+
+class RouteAllTest(unittest.TestCase):
+    def assertLegal(self, lat, routes):
+        """Every net is a tree over its terminals, and no h or v resource holds two nets."""
+        self.assertEqual(set(routes), set(lat.terminals))
+        holders = defaultdict(set)
+        for net, rn in routes.items():
+            self.assertEqual(rn.net, net)
+            terms = list(dict.fromkeys(lat.terminals[net]))
+            if len(terms) < 2:
+                continue
+            adj = adjacency(rn.edges)
+            nodes = set(adj)
+            self.assertTrue(set(terms) <= nodes, (net, terms))
+            self.assertEqual(len(rn.edges), len(nodes) - 1)
+            seen, stack = set(), [terms[0]]
+            while stack:
+                n = stack.pop()
+                if n not in seen:
+                    seen.add(n)
+                    stack.extend(adj[n])
+            self.assertEqual(seen, nodes)
+            self.assertLessEqual(max(len(nb) for nb in adj.values()), 3)
+            for u, v in rn.edges:
+                self.assertTrue(lat.edge_ok(u, v, net), (net, u, v))
+            for n, res in resources_used(rn.edges, terms).items():
+                for r in res:
+                    holders[(n, r)].add(net)
+        shared = {k: v for k, v in holders.items() if len(v) > 1}
+        self.assertEqual(shared, {})
+
+    def crossings(self, lat, routes):
+        """Nodes used by more than one net."""
+        users = defaultdict(list)
+        for net, rn in routes.items():
+            for n, res in resources_used(rn.edges, lat.terminals[net]).items():
+                users[n].append((net, res))
+        return {n: sorted(u) for n, u in users.items() if len(u) > 1}
+
+    def test_two_nets_cross_once(self):
+        # W-E net 1 must pass a wall (i = 4) through its 1-node gap at (4, 4); N-S net 2 lives left of the wall
+        wall = {(4, j) for j in range(9) if j != 4}
+        lat = GridLattice(9, 9, {1: [(0, 4), (8, 4)], 2: [(2, 0), (2, 8)]}, blocked=wall)
+        routes = route_all(lat, RouteParams())
+        self.assertLegal(lat, routes)
+        cross = self.crossings(lat, routes)
+        self.assertEqual(len(cross), 1, cross)
+        self.assertEqual(next(iter(cross.values())), [(1, "h"), (2, "v")])
+
+    def test_forced_crossing_in_plus_region(self):
+        open_only = {(i, 4) for i in range(9)} | {(4, j) for j in range(9)}
+        lat = GridLattice(9, 9, {1: [(0, 4), (8, 4)], 2: [(4, 0), (4, 8)]}, open_only=open_only)
+        routes = route_all(lat, RouteParams())
+        self.assertLegal(lat, routes)
+        self.assertEqual(self.crossings(lat, routes), {(4, 4): [(1, "h"), (2, "v")]})
+
+    def test_three_nets_share_corridor_without_overuse(self):
+        lat = corridor_lattice()
+        with self.assertRaises(RoutingFailed):  # the first pass alone overuses the middle gap
+            route_all(lat, RouteParams(max_iters=1))
+        routes = route_all(lat, RouteParams())
+        self.assertLegal(lat, routes)
+        gap_rows = sorted(j for net in routes for (a, b) in routes[net].edges
+                          if a[0] == 5 and b[0] == 6 for j in [a[1]])
+        self.assertEqual(gap_rows, [0, 4, 8])
+
+    def test_io_only_net(self):
+        tiles = load_library()
+        nl = Netlist([], {"a": [1]}, {"y": [1]})  # output wired straight to the input; pins at j = 2 and 6
+        spec = PortSpec([Port("a", 1, True), Port("y", 1, False)])
+        lat = build_lattice(Placement({}, 40, 40), tiles, nl, spec)
+        self.assertEqual(sorted(lat.terminals[1]), [(0, 2), (0, 6)])
+        routes = route_all(lat, RouteParams())
+        self.assertLegal(lat, routes)
+        self.assertEqual(len(routes[1].edges), 4 + 4 + 4)
+
+    def test_placed_nand_routes(self):
+        # cell at x = 20: at x = 10 pin A (node (5, 6)) is reachable only via (4, 6), the strip exit of pin b
+        tiles = load_library()
+        nl = Netlist([Cell("u1", "CA_NAND2", {"A": 1, "B": 2, "Y": 3})], {"a": [1], "b": [2]}, {"y": [3]})
+        spec = PortSpec([Port("a", 1, True), Port("b", 1, True), Port("y", 1, False)])
+        lat = build_lattice(Placement({"u1": PlacedCell("u1", 20, 10, 0)}, 60, 40), tiles, nl, spec)
+        routes = route_all(lat, RouteParams())
+        self.assertLegal(lat, routes)
+
+    def band_lattice(self, kind):
+        """A ring: terminals at mid-left and mid-right, equal routes over row 0 (north) and row 6 (south)."""
+        ring = ({(i, 0) for i in range(7)} | {(i, 6) for i in range(7)}
+                | {(0, j) for j in range(7)} | {(6, j) for j in range(7)})
+        lat = GridLattice(7, 7, {1: [(0, 3), (6, 3)]}, open_only=ring)
+        lat._north_below, lat._south_above = 1, 6
+        if kind is not None:
+            lat._io_kind[1] = kind
+        return lat
+
+    def test_band_bias(self):
+        for kind, row in (("in", 0), ("out", 6)):
+            with self.subTest(kind=kind):
+                lat = self.band_lattice(kind)
+                routes = route_all(lat, RouteParams())
+                self.assertLegal(lat, routes)
+                rows = {n[1] for e in routes[1].edges for n in e}
+                self.assertIn(row, rows)
+                self.assertNotIn(6 - row, rows)
+
+    def test_impossible_demand_raises(self):
+        # both nets need the h resource of the single gap node (3, 2)
+        wall = {(3, j) for j in range(5) if j != 2}
+        lat = GridLattice(7, 5, {1: [(0, 1), (6, 1)], 2: [(0, 3), (6, 3)]}, blocked=wall)
+        with self.assertRaises(RoutingFailed) as ctx:
+            route_all(lat, RouteParams(max_iters=8))
+        self.assertIn((3, 2), ctx.exception.overused)
+        self.assertEqual(ctx.exception.overused, sorted(set(ctx.exception.overused)))
+
+    def test_unroutable_net_raises(self):
+        wall = {(3, j) for j in range(5)}
+        lat = GridLattice(7, 5, {1: [(0, 2), (6, 2)]}, blocked=wall)
+        with self.assertRaises(RoutingFailed) as ctx:
+            route_all(lat, RouteParams(max_iters=3))
+        self.assertTrue(ctx.exception.overused)
+
+    def test_deterministic(self):
+        a = route_all(corridor_lattice(), RouteParams())
+        b = route_all(corridor_lattice(), RouteParams())
+        self.assertEqual(list(a), list(b))
+        self.assertEqual({n: r.edges for n, r in a.items()}, {n: r.edges for n, r in b.items()})
+
+
+if __name__ == "__main__":
+    unittest.main()
