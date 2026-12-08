@@ -4,6 +4,7 @@
 - [x] IO pin layout input: port spec from a level `.lua` or `--ports` (`casynth/portspec`); netlist ports checked.
 - [x] Pixel-rule checker (`casynth/checker`): extract + DRC + vector evaluation; used as the test oracle.
 
+- [ ] ca_cli upstream: `feat/ca-cli` on the fork is review-clean (83 CTest cases, `-DCA_CLI_TESTS=ON`); the user decides whether to merge it into the fork's main and/or offer it upstream as a PR (2026-12-08).
 - [x] Real-game check: `check --ca` / `casynth/cagame` run the PNG in CA via `ca_cli`; `tests/test_ca_e2e.py` passes all 10 v1 levels + gates_extra (2026-12-07).
 
 ## Redesign (see docs/research/)

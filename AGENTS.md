@@ -74,7 +74,7 @@ works on the unmodified game too, ~4 min cold):
 `cmd /c '"C:\Program Files\Microsoft Visual Studio\18\Community\VC\Auxiliary\Build\vcvars64.bat" >nul && cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=RelWithDebInfo -DCA_CLI_TESTS=ON && cmake --build build'` (`-DCA_CLI_TESTS=ON` is needed to build/register the tests);
 tests: same prefix, then `ctest --test-dir build --output-on-failure` (`-L unit` = no-GL unit tests only, `-LE window` = skip visible-window cases).
 `check --ca` trusts exit code **and** the `RESULT:` line (PASS needs both; anything else prints the CLI output as `CA| ...`). Outputs: `build\ca.exe`, `build\ca_cli.exe`.
-Spec: `docs/superpowers/specs/2026-12-07-ca-cli-design.md`; plan: `docs/superpowers/plans/2026-12-07-ca-cli.md`.
+Spec: `docs/superpowers/specs/2026-12-07-ca-cli-design.md`; plan: `docs/plans/2026-12-ca-cli.md`.
 
 ## Decisions
 
