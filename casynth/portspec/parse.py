@@ -1,0 +1,141 @@
+"""Extract a PortSpec from a Circuit Artist level (.lua) without a Lua interpreter."""
+
+import re
+
+from casynth.common.ports import Port, PortSpec
+
+
+class PortSpecError(Exception):
+    pass
+
+
+_COMB_RE = re.compile(r"comb_level\s*\(?\s*\[(=*)\[(.*?)\]\1\]", re.S)
+_EASY_RE = re.compile(r"easyAddTest\s*\(")
+_ADDPORT_RE = re.compile(
+    r"AddPort(In|Out)\s*\(\s*(\d+)\s*,\s*(['\"])(\w+)\3\s*(?:,\s*(\w+)\s*)?\)")
+
+
+def _bits(token):
+    try:
+        return int(token, 2)
+    except ValueError:
+        raise PortSpecError("bad binary value %r" % token)
+
+
+def _parse_comb(body):
+    ports, cases, names = [], [], []
+    for line in body.splitlines():
+        tok = line.split()
+        if not tok:
+            continue
+        if tok[0] == "conn":
+            if len(tok) < 4 or tok[1] not in ("in", "out"):
+                raise PortSpecError("bad conn line: %r" % line)
+            # Lua 'out' = driven by the level = input of the circuit.
+            ports.append(Port(tok[3], int(tok[2]), tok[1] == "out"))
+        elif tok[0] == "test":
+            n = len(ports)
+            if len(tok) < n + 1:
+                raise PortSpecError("test line has too few values: %r" % line)
+            cases.append({p.name: _bits(t) for p, t in zip(ports, tok[1:n + 1])})
+            names.append(" ".join(tok[n + 1:]))
+    return PortSpec(ports, cases, names)
+
+
+def _balanced(text, start):
+    """text[start] == '{'; return the index just past the matching '}'."""
+    depth = 0
+    i = start
+    while i < len(text):
+        c = text[i]
+        if c == "{":
+            depth += 1
+        elif c == "}":
+            depth -= 1
+            if depth == 0:
+                return i + 1
+        i += 1
+    raise PortSpecError("unbalanced braces in level")
+
+
+def _table_entries(text, key):
+    """Return the top-level {...} entry bodies of the table assigned to `key`."""
+    m = re.search(r"\b%s\s*=\s*\{" % key, text)
+    if not m:
+        return []
+    start = m.end() - 1
+    end = _balanced(text, start)
+    inner = text[start + 1:end - 1]
+    entries = []
+    i = 0
+    while True:
+        j = inner.find("{", i)
+        if j < 0:
+            break
+        k = _balanced(inner, j)
+        entries.append(inner[j + 1:k - 1])
+        i = k
+    return entries
+
+
+def _parse_easy(text):
+    ports = []
+    for e in _table_entries(text, "ports"):
+        name = re.search(r"\bname\s*=\s*[\"'](\w+)[\"']", e)
+        width = re.search(r"\bwidth\s*=\s*(\d+)", e)
+        inp = re.search(r"\binput\s*=\s*(true|false)", e)
+        if not (name and width and inp):
+            raise PortSpecError("bad port entry: %r" % e)
+        ports.append(Port(name.group(1), int(width.group(1)), inp.group(1) == "false"))
+    if not ports:
+        raise PortSpecError("easyAddTest without ports")
+    cases, names = [], []
+    for e in _table_entries(text, "cases"):
+        case = {}
+        for k, v in re.findall(r"\b(\w+)\s*=\s*bits\(\s*[\"']([01]+)[\"']\s*\)", e):
+            case[k] = int(v, 2)
+        if not case:
+            continue
+        nm = re.search(r"\bname\s*=\s*[\"']([^\"']*)[\"']", e)
+        cases.append(case)
+        names.append(nm.group(1) if nm else "")
+    return PortSpec(ports, cases, names)
+
+
+def _parse_addport(text):
+    ports = []
+    for m in _ADDPORT_RE.finditer(text):
+        kind, width, _, name, side = m.groups()
+        if side == "RIGHT":
+            raise PortSpecError("ports on the RIGHT side are not supported: %s" % name)
+        # AddPortOut = driven by the level = input of the circuit.
+        ports.append(Port(name, int(width), kind == "Out"))
+    return PortSpec(ports, [], [])
+
+
+def parse_level(text):
+    m = _COMB_RE.search(text)
+    if m:
+        spec = _parse_comb(m.group(2))
+    elif _EASY_RE.search(text):
+        spec = _parse_easy(text)
+    else:
+        spec = _parse_addport(text)
+    if not spec.ports:
+        raise PortSpecError("no ports found in level")
+    return spec
+
+
+def load_level(path):
+    with open(path, encoding="utf-8") as f:
+        return parse_level(f.read())
+
+
+def parse_ports_arg(s):
+    ports = []
+    for item in s.split(","):
+        parts = item.strip().split(":")
+        if len(parts) != 3 or parts[1] not in ("in", "out") or not parts[2].isdigit():
+            raise PortSpecError("bad port spec %r (want name:in|out:width)" % item)
+        ports.append(Port(parts[0], int(parts[2]), parts[1] == "in"))
+    return PortSpec(ports, [], [])
