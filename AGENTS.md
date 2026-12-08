@@ -67,12 +67,12 @@ gate, so `ca_cells.genlib` has `CA_TIE0`/`CA_TIE1` (`Y=CONST0/1`) and `ca_nand.g
 (never chosen). Outputs wired straight to inputs and constants appear as bare nets / `"0"`/`"1"` bits in the JSON (no
 cell).
 
-**CA fork worktree (`ca_cli`, in progress):** `R:\gitrepos\circuit-artist-cli`, branch `feature/ca-cli` (from the fork's
+**CA fork worktree (`ca_cli`, in progress):** `R:\gitrepos\circuit-artist-cli`, branch `feat/ca-cli` (pushed to the fork as `feat/ca-cli`; from the fork's
 `origin/main`; the clone at `R:\gitrepos\circuit-artist` stays on `main` as the rules reference). Build (PowerShell;
 works on the unmodified game too, ~4 min cold):
 `cmd /c '"C:\Program Files\Microsoft Visual Studio\18\Community\VC\Auxiliary\Build\vcvars64.bat" >nul && cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=RelWithDebInfo && cmake --build build'`;
 tests: same prefix, then `ctest --test-dir build --output-on-failure`. Outputs: `build\ca.exe`, `build\ca_cli.exe`.
-Plan: `docs/superpowers/specs/2026-12-07-ca-cli-design.md`.
+Spec: `docs/superpowers/specs/2026-12-07-ca-cli-design.md`; plan: `docs/superpowers/plans/2026-12-07-ca-cli.md`.
 
 ## Decisions
 
