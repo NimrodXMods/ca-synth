@@ -164,6 +164,8 @@ types. Unsupported sequential cells (async reset, negative-edge, ...) fail synth
   into the game check too.
 - `check --ca` (exists) works unchanged for sequential PNGs.
 
+`check` follows the same rule (added 2026-12-08 after the final review): when the design has state (from the netlist, or, without `--netlist`, a NAND loop in the PNG) and `--ca` is not given, it prints `UNVERIFIED` and exits 3; with `--ca` the game decides. From the PNG alone a combinational loop looks the same, so it is also reported as unverified rather than failed.
+
 ### 5.5 Parser
 `casynth/portspec`: accept `2` in test rows as don't-care for outputs (and inputs? — no level uses it on inputs;
 reject there with a clear error). Width-0 ports rejected (TODO item).
