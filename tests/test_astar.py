@@ -211,6 +211,21 @@ class RouteNetTest(unittest.TestCase):
         self.assertEqual(len(edges), 15)
         self.assertAlmostEqual(tree_cost(edges, {(0, 3), (3, 5)}, cost, 0.5), 18.0)  # 16 nodes + 4 bends
 
+    def test_review_two_claim_loss_finds_cheapest_detour(self):
+        # Fix round 2: the loss passes through two claimed states, so only checking the refused chain misses it
+        open_nodes = ({(i, 5) for i in range(7)} | {(3, 6), (3, 7)} | {(0, j) for j in range(6)}
+                      | {(i, 0) for i in range(8)} | {(7, j) for j in range(4)} | {(i, 3) for i in range(3, 8)}
+                      | {(6, 4), (3, 4), (5, 4)})
+        prices = {((3, 5), "hv"): 27.0, ((6, 4), "v"): 9.0, ((6, 4), "hv"): 9.0, ((5, 5), "hv"): 10.0,
+                  ((5, 4), "h"): math.inf, ((5, 4), "hv"): math.inf}
+        cost = lambda n, r: prices.get((n, r), 1.0)
+        terms = [(0, 5), (3, 7)]
+        lat = GridLattice(9, 8, terms, open_only=open_nodes)
+        edges = route_net(lat, NET, cost, (0, 0, 8, 7), 0.5)
+        self.assertEqual(len(edges), 23)
+        self.assertAlmostEqual(tree_cost(edges, set(terms), cost, 0.5), 26.0)
+        self.assertAlmostEqual(brute_force_cost(lat, *terms, cost, 0.5), 26.0)
+
     def test_fallback_cap_keeps_first_pass_result(self):
         cap = astar.FALLBACK_PUSH_CAP
         astar.FALLBACK_PUSH_CAP = 0

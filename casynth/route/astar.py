@@ -81,15 +81,17 @@ def route_net(lat: Lattice, net: int, cost: Callable[[Node, str], float],
 
 def _search(lat: Lattice, net: int, cost: Callable[[Node, str], float], bbox: tuple[int, int, int, int],
             bend_cost: float, tree: dict[Node, int], goals: set[Node]) -> list[Node] | None:
-    """Cheapest path from a tree node of degree < 3 to any goal, avoiding all other tree nodes and itself.
+    """Path from a tree node of degree < 3 to any goal, avoiding all other tree nodes and its own nodes.
 
     First pass: A* over states (node, incoming direction) with a Manhattan heuristic, keeping only the
-    cheapest path per state. Because a path may not re-enter its own nodes, a cheaper path can claim a state
-    yet be unable to continue where a costlier one could, so the first pass can miss a route or a cheaper
-    one. When it may have (see _StepSearch.suspects), a fallback A* over simple paths without per-state
-    dominance re-runs the step, guided by the exact remaining cost of the relaxed problem (no self-avoidance),
-    keeping only paths cheaper than the first pass found. It returns the cheapest simple path, or gives up
-    after FALLBACK_PUSH_CAP pushes, in which case the first-pass result stands.
+    cheapest path per state. If it never had to refuse a step into a node already on the path, the
+    no-revisit rule played no part and its result is that of plain A*: the cheapest path whenever every
+    node charge is at least 1 (Manhattan is then admissible), not guaranteed otherwise.
+    If it refused any step, per-state pruning may have lost a route or a cheaper one, so a fallback
+    branch-and-bound A* over simple paths, without per-state pruning, re-runs the step: guided by the exact
+    remaining cost of the relaxed problem (no self-avoidance, admissible) and bounded by the first-pass
+    cost. It returns the cheapest simple path, unless it hits FALLBACK_PUSH_CAP pushes, in which case the
+    first-pass result (possibly None) stands.
     """
     ss = _StepSearch(lat, net, cost, bbox, bend_cost, tree, goals)
     goal_list = sorted(goals)
@@ -97,13 +99,14 @@ def _search(lat: Lattice, net: int, cost: Callable[[Node, str], float], bbox: tu
     def manhattan(n: Node, _d: Direction | None) -> float:
         return min(abs(n[0] - g[0]) + abs(n[1] - g[1]) for g in goal_list)
 
-    path, found, suspects = ss.forward(manhattan, math.inf, dominance=True)
-    if suspects:
-        rest, floor = ss.remaining_cost(found - min(g for g, _st in suspects))
-        if any(g + rest.get(st, floor) < found for g, st in suspects):
-            alt, _cost, _ = ss.forward(lambda n, d: rest.get((n, d), floor), found, dominance=False)
-            if alt is not None:
-                path = alt
+    path, found, refused = ss.forward(manhattan, math.inf, dominance=True)
+    if refused:
+        rest, floor = ss.remaining_cost(found)
+        # only strictly cheaper routes are of interest; the margin keeps float ties out of the search
+        bound = found - 1e-9 * max(1.0, found) if found < math.inf else math.inf
+        alt, _cost, _ = ss.forward(lambda n, d: rest.get((n, d), floor), bound, dominance=False)
+        if alt is not None:
+            path = alt
     return path
 
 
@@ -134,22 +137,18 @@ class _StepSearch:
         return c
 
     def forward(self, heur: Callable[[Node, Direction | None], float], bound: float,
-                dominance: bool) -> tuple[list[Node] | None, float, list[tuple[float, State]]]:
-        """Best-first search; returns (path or None, its cost, suspect refusals as (g, state)).
+                dominance: bool) -> tuple[list[Node] | None, float, bool]:
+        """Best-first search; returns (path or None, its cost, whether a step into its own path was refused).
 
         Heap entries carry an immutable parent chain (node, direction, parent), so a path is checked
-        against exactly the nodes it has visited. Paths costing `bound` or more (by g + heur) are dropped.
-        With `dominance`, only the cheapest path per state is kept, and a refused step (into a node already
-        on the path) is reported as suspect when some state on the path after that node was claimed against
-        a costlier path that does not contain the node: that costlier path could have taken the step.
-        Without `dominance`, every simple path is kept, up to FALLBACK_PUSH_CAP pushes.
+        against exactly the nodes it has visited. Paths whose g + heur reaches `bound` are dropped.
+        With `dominance`, only the cheapest path per state is kept. Without it, every simple path is kept
+        (a branch-and-bound tree search), up to FALLBACK_PUSH_CAP pushes; past that it returns None.
         """
         seq = count()
         heap: list = []
         best: dict[State, float] = {}
-        refusals: list = []  # (g, state, rec) of steps refused because the node is already on rec's path
-        claim: dict[State, tuple] = {}  # state -> parent rec of the path currently holding it
-        pruned: dict[State, list] = {}  # state -> parent recs of costlier paths dropped or superseded there
+        refused = False
         reached: set[Node] = set()  # nodes some pushed path has entered
         pushes = 0
         for s in sorted(self.tree):
@@ -162,17 +161,6 @@ class _StepSearch:
             best[(s, None)] = g
             heapq.heappush(heap, (f, f - g, next(seq), g, (s, None, None)))
 
-        def suspects() -> list[tuple[float, State]]:
-            out = []
-            for g, st, r in refusals:
-                n = st[0]
-                while r[0] != n:
-                    if any(not _on_chain(p, n) for p in pruned.get((r[0], r[1]), ())):
-                        out.append((g, st))
-                        break
-                    r = r[2]
-            return out
-
         while heap:
             _f, _h, _seq, g, rec = heapq.heappop(heap)
             node, d_in, _parent = rec
@@ -183,7 +171,7 @@ class _StepSearch:
                 while rec is not None:
                     path.append(rec[0])
                     rec = rec[2]
-                return path[::-1], g, suspects()
+                return path[::-1], g, refused
             for d in DIRECTIONS:
                 if d_in is not None and d == (-d_in[0], -d_in[1]):
                     continue
@@ -194,27 +182,22 @@ class _StepSearch:
                 if ng == math.inf:
                     continue
                 if nxt in reached and _on_chain(rec, nxt):
-                    if dominance:
-                        refusals.append((ng, (nxt, d), rec))
+                    refused = True
                     continue
                 hn = heur(nxt, d)
                 if ng + hn >= bound:
                     continue
                 if dominance:
                     if ng >= best.get((nxt, d), math.inf):
-                        pruned.setdefault((nxt, d), []).append(rec)
                         continue
-                    if (nxt, d) in claim:
-                        pruned.setdefault((nxt, d), []).append(claim[(nxt, d)])
                     best[(nxt, d)] = ng
-                    claim[(nxt, d)] = rec
                 else:
                     pushes += 1
                     if pushes > FALLBACK_PUSH_CAP:
-                        return None, math.inf, []
+                        return None, math.inf, refused
                 reached.add(nxt)
                 heapq.heappush(heap, (ng + hn, hn, next(seq), ng, (nxt, d, rec)))
-        return None, math.inf, suspects()
+        return None, math.inf, refused
 
     def remaining_cost(self, limit: float) -> tuple[dict[State, float], float]:
         """Cheapest cost from states (sources as (node, None)) to a goal, ignoring the no-revisit rule.
