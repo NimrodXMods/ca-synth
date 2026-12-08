@@ -1,5 +1,7 @@
 import unittest
+from pathlib import Path
 
+from casynth.__main__ import _read_netlist
 from casynth.common.netlist import Cell, Netlist
 from casynth.synth.rsmatch import recognize_rs_latches
 
@@ -138,6 +140,15 @@ class RsMatchTest(unittest.TestCase):
         before = summary(nl)
         recognize_rs_latches(nl)
         self.assertEqual(summary(nl), before)
+
+
+class LatchDoorFixtureTest(unittest.TestCase):
+    def test_latch_door_is_mapped_to_rslatch(self):
+        fx = Path(__file__).parent / "fixtures" / "netlists" / "latch_door.json"
+        nl = _read_netlist(fx, "top")  # the netlist preparation build uses (runs recognize_rs_latches)
+        types = [c.type for c in nl.cells]
+        self.assertEqual(types.count("CA_RSLATCH"), 1, types)
+        self.assertNotIn("CA_DLATCH", types)
 
 
 if __name__ == "__main__":
