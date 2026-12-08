@@ -125,6 +125,13 @@ class RsMatchTest(unittest.TestCase):
         self.assert_rs(out, s=6)
         self.assertEqual(sorted(c.name for c in out.cells), ["f", "l"])
 
+    def test_rs_loop_in_cone_no_crash(self):
+        nl = netlist([Cell("n1", "CA_NOR2", {"A": S, "B": 11, "Y": 10}),
+                      Cell("n2", "CA_NOR2", {"A": R, "B": 10, "Y": 11}),
+                      Cell("l", "CA_DLATCH", {"D": S, "E": 10, "Q": Q})])
+        out = recognize_rs_latches(nl)  # no KeyError; the latch is left alone
+        self.assertEqual(summary(out), summary(nl))
+
     def test_input_netlist_unchanged(self):
         nl = netlist([Cell("g", "CA_OR2", {"A": S, "B": R, "Y": 10}),
                       Cell("l", "CA_DLATCH", {"D": S, "E": 10, "Q": Q})])

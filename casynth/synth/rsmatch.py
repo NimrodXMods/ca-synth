@@ -74,8 +74,11 @@ def _cone(driver, roots, max_cone):
     leaves: list[int] = []
     seen_nets: set[int] = set()
     seen_cells: set[str] = set()
+    open_nets: set[int] = set()  # nets whose driver cone is still being walked: meeting one again is a loop
 
     def visit(net):  # recursion depth is bounded by max_cone
+        if net in open_nets:
+            return False  # combinational loop: no match (depths() reports the loop)
         if net in seen_nets:
             return True
         seen_nets.add(net)
@@ -88,7 +91,10 @@ def _cone(driver, roots, max_cone):
         seen_cells.add(c.name)
         if len(seen_cells) > max_cone:
             return False
-        if not all(visit(c.pins[p]) for p in CELL_TYPES[c.type].inputs):
+        open_nets.add(net)
+        ok = all(visit(c.pins[p]) for p in CELL_TYPES[c.type].inputs)
+        open_nets.discard(net)
+        if not ok:
             return False
         order.append(c)
         return True

@@ -1,0 +1,23 @@
+{
+  "creator": "hand-written (one CA_DFF; ports match tests/ca_levels/cell_dff.lua)",
+  "modules": {
+    "top": {
+      "attributes": { "top": "00000000000000000000000000000001" },
+      "ports": {
+        "d": { "direction": "input", "bits": [ 2 ] },
+        "c": { "direction": "input", "bits": [ 3 ] },
+        "q": { "direction": "output", "bits": [ 4 ] }
+      },
+      "cells": {
+        "ff": {
+          "hide_name": 0,
+          "type": "CA_DFF",
+          "parameters": {},
+          "attributes": {},
+          "connections": { "D": [ 2 ], "C": [ 3 ], "Q": [ 4 ] }
+        }
+      },
+      "netnames": {}
+    }
+  }
+}

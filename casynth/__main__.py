@@ -2,7 +2,8 @@
 
 The only module that imports several components. Messages and reports go to stdout, ASCII only (argparse usage errors go to stderr).
 Exit codes: 0 = the final check passes; 1 = bad input, port mismatch, synthesis error or failed check;
-2 = routing did not converge.
+2 = routing did not converge; 3 = a design with state was built but cannot be judged (CASYNTH_CA_CLI unset).
+Designs with state (sequential cells) skip the Python functional check; `build` judges them by the game.
 """
 
 import argparse
@@ -18,6 +19,7 @@ from casynth.cagame import DEFAULT_TIMEOUT_SEC, CaCliError, find_ca_cli, run_ca_
 from casynth.cells.library import load_library
 from casynth.checker import check as checker
 from casynth.common.bitmap import Bitmap
+from casynth.common.celltypes import CELL_TYPES
 from casynth.common.layout import Layout
 from casynth.common.ports import match_netlist
 from casynth.place import PlaceParams, initial_placement, row_widths, target_width, to_placement
@@ -114,6 +116,11 @@ def _parser() -> argparse.ArgumentParser:
     b.add_argument("--seed", type=int, default=1, help="placement seed (default: 1)")
     b.add_argument("--max-retries", type=non_negative, default=6,
                    help="widen-and-retry rounds after a routing failure (default: 6)")
+    b.add_argument("--ca", action="store_true",
+                   help="also judge the PNG in the real game via ca_cli (needs --level and env CASYNTH_CA_CLI; "
+                        "designs with state always are)")
+    b.add_argument("--ca-root", help="--root for ca_cli (a mod dir, e.g. <CA>/assets/default_mod) "
+                                     "when the level imports shared scripts")
     b.add_argument("-v", "--verbose", action="store_true")
 
     c = sub.add_parser("check", help="check a PNG against a level")
@@ -134,8 +141,16 @@ def build(args) -> int:
     if Path(args.out).suffix.lower() != ".png":
         raise CliError(f"output file {args.out} must have a .png extension")
     spec = _load_spec(args)
+    cli = None
+    if args.ca:
+        if not args.level:
+            raise CliError("--ca needs --level (the game runs the level script)")
+        cli = find_ca_cli()
+        if not cli:
+            raise CliError("CASYNTH_CA_CLI is not set (path to ca_cli)")
     if args.netlist:
         nl = _read_netlist(args.netlist, args.top)
+        _need_level_for_state(args, nl)
     else:
         with tempfile.TemporaryDirectory() as tmp:
             json_path = Path(tmp) / "netlist.json"
@@ -144,6 +159,7 @@ def build(args) -> int:
             except SynthError as e:
                 raise CliError(str(e))
             nl = _read_netlist(json_path, args.top)
+        _need_level_for_state(args, nl)
 
     mismatch = match_netlist(spec, nl)
     if mismatch:
@@ -197,14 +213,33 @@ def build(args) -> int:
         bmp.save_png(out)
     except (OSError, ValueError) as e:
         raise CliError(f"cannot write {out}: {e}")
-    report = checker.check(Bitmap.from_png(out), spec, nl)
+    stateful = _has_state(nl)
+    report = checker.check(Bitmap.from_png(out), spec, nl, functional=not stateful)
 
     types = Counter(c.type for c in nl.cells)
     say(f"cells:   {len(nl.cells)} (" + ", ".join(f"{t} {n}" for t, n in sorted(types.items())) + ")")
     say(f"nets:    {len(routes)} routed, {count_crossings(routes, lat.terminals)} crossing(s)")
     say(f"canvas:  {bmp.w}x{bmp.h} px -> {out}")
     say(checker.format_report(report))
-    return 0 if report.ok else 1
+    if not report.ok:
+        return 1
+    if stateful and cli is None:
+        cli = find_ca_cli()
+        if not cli:
+            say("UNVERIFIED: set CASYNTH_CA_CLI to judge this design in the game")
+            return 3
+    if cli is None:
+        return 0
+    return 0 if _run_game(out, Path(args.level), cli, args.ca_root) else 1
+
+
+def _has_state(nl) -> bool:
+    return any(CELL_TYPES[c.type].sequential for c in nl.cells)
+
+
+def _need_level_for_state(args, nl) -> None:
+    if _has_state(nl) and not args.level:
+        raise CliError("a design with state needs --level (the game judges it)")
 
 
 def _anneal(nl, tiles, spec, plan, params, t_start, verbose):
@@ -228,8 +263,13 @@ def check_png(args) -> int:
     code = _check_python(args)
     if cli is None:
         return code
+    return 0 if code == 0 and _run_game(Path(args.png), Path(args.level), cli, args.ca_root) else 1
+
+
+def _run_game(png: Path, level: Path, cli, ca_root) -> bool:
+    """Runs the PNG in the game, prints `CA: <result line>` (and the `CA| ` details unless it passed); True on PASS."""
     try:
-        res = run_ca_cli(Path(args.png), Path(args.level), cli, root=Path(args.ca_root) if args.ca_root else None)
+        res = run_ca_cli(png, level, cli, root=Path(ca_root) if ca_root else None)
     except CaCliError as e:
         raise CliError(f"cannot run CASYNTH_CA_CLI {cli}: {e}")
     passed = res.code == 0 and res.verdict == "PASS"
@@ -241,7 +281,7 @@ def check_png(args) -> int:
         say(f"CA: timed out after {DEFAULT_TIMEOUT_SEC:g} s")
     else:
         say(f"CA: no result (exit {res.code})")
-    return 0 if code == 0 and passed else 1
+    return passed
 
 
 def _say_ca_details(res) -> None:
@@ -274,8 +314,14 @@ def _check_python(args) -> int:
     if mode != "RGBA":
         say(f"error: {args.png}: {RGBA_MSG}")
         return 1
+    functional = True
+    if nl is not None:
+        functional = not _has_state(nl)
+    elif args.ca:  # no reference netlist: a loop in the PNG means state, which only the game can judge
+        functional = not checker.has_feedback(Bitmap.from_png(args.png))
     try:
-        return checker.main([args.png, "--vectors", str(args.vectors), "--seed", str(args.seed)], spec, nl)
+        return checker.main([args.png, "--vectors", str(args.vectors), "--seed", str(args.seed)], spec, nl,
+                            functional)
     except ValueError as e:  # a level without test cases and no --netlist
         raise CliError(str(e))
 

@@ -105,7 +105,8 @@ class TestCellLib(unittest.TestCase):
 @unittest.skipUnless(HAVE_CA, "CA repo not available")
 class TestFixtures(unittest.TestCase):
     def test_all_fixtures_match_levels(self):
-        fixtures = sorted(f for f in FIXTURES.glob("*.json") if f.stem != "gates_extra")  # gates_extra has no level
+        fixtures = sorted(f for f in FIXTURES.glob("*.json") if f.stem not in ("gates_extra", "cell_dff"))
+        # gates_extra and cell_dff have no kernel level
         self.assertEqual(len(fixtures), 10)
         for fx in fixtures:
             nl = read_yosys_json(fx)

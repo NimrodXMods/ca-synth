@@ -7,7 +7,9 @@ from pathlib import Path
 from unittest import mock
 
 from casynth.cagame import find_ca_cli, run_ca_cli
-from tests.test_e2e import run_main
+from casynth.checker.check import has_feedback
+from casynth.common.bitmap import Bitmap
+from tests.test_e2e import FIX, HAVE_CA, KERNELS, ROOT, run_main
 
 FAKE = """import json, sys
 args = sys.argv[1:]
@@ -176,3 +178,98 @@ class CheckCaTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+DFF_LEVEL = ROOT / "tests" / "ca_levels" / "cell_dff.lua"
+DFF_NETLIST = FIX / "cell_dff.json"
+
+
+class BuildGameTest(unittest.TestCase):
+    """`build` of designs with state (and `build --ca`), judged by a fake ca_cli."""
+
+    def setUp(self):
+        self._tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self._tmp.cleanup)
+        self.tmp = Path(self._tmp.name)
+        (self.tmp / "fake.py").write_text(FAKE, encoding="utf-8")
+        self.png = self.tmp / "out.png"
+
+    def fake(self, stdout, code):
+        (self.tmp / "out.txt").write_text(stdout, encoding="utf-8")
+        (self.tmp / "out.txt.code").write_text(str(code))
+        return " ".join([sys.executable, str(self.tmp / "fake.py"), str(self.tmp / "out.txt")])
+
+    def build(self, *extra, cli=None, netlist=DFF_NETLIST, level=DFF_LEVEL):
+        env = {"CASYNTH_CA_CLI": cli} if cli else {}
+        args = ["build", ROOT / "examples" / "halfadder.v", "--level", level, "--netlist", netlist,
+                "-o", self.png, *extra]
+        with mock.patch.dict(os.environ, env):
+            if not cli:
+                os.environ.pop("CASYNTH_CA_CLI", None)
+            if cli:  # the fake is "python fake.py out.txt": run_ca_cli takes a list
+                real = run_ca_cli
+                with mock.patch("casynth.__main__.run_ca_cli",
+                                side_effect=lambda png, script, c, **kw: real(png, script, cli.split(" "), **kw)):
+                    return run_main(*args)
+            return run_main(*args)
+
+    def test_sequential_skips_functional(self):
+        code, out = self.build()
+        self.assertEqual(code, 3, out)
+        self.assertIn("functional: not checked (sequential design; judged by the game)", out)
+        self.assertIn("check: PASS", out)
+        self.assertTrue(self.png.exists())
+
+    def test_sequential_needs_level(self):
+        code, out = run_main("build", ROOT / "examples" / "halfadder.v", "--ports", "d:in:1,c:in:1,q:out:1",
+                             "--netlist", DFF_NETLIST, "-o", self.png)
+        self.assertEqual(code, 1, out)
+        self.assertIn("error: a design with state needs --level (the game judges it)", out)
+        self.assertFalse(self.png.exists())
+
+    def test_build_sequential_unverified_exit3(self):
+        code, out = self.build()
+        self.assertEqual(code, 3, out)
+        self.assertIn("UNVERIFIED: set CASYNTH_CA_CLI to judge this design in the game", out)
+        self.assertTrue(self.png.exists())
+
+    def test_build_sequential_game_pass_exit0(self):
+        code, out = self.build(cli=self.fake("RESULT: PASS ticks=42\n", 0))
+        self.assertEqual(code, 0, out)
+        self.assertIn("CA: RESULT: PASS ticks=42", out)
+        self.assertNotIn("UNVERIFIED", out)
+
+    def test_build_sequential_game_fail_exit1(self):
+        code, out = self.build(cli=self.fake("case 3: q = 0, expected 1\nRESULT: FAIL ticks=5\n", 1))
+        self.assertEqual(code, 1, out)
+        self.assertIn("CA: RESULT: FAIL ticks=5", out)
+        self.assertIn("CA| case 3: q = 0, expected 1", out)
+
+    @unittest.skipUnless(HAVE_CA, "CA repo not available (set CASYNTH_CA_REPO)")
+    def test_build_ca_flag_combinational(self):
+        level = Path(KERNELS) / "halfadder.lua"
+        code, out = self.build("--ca", cli=self.fake("RESULT: PASS ticks=7\n", 0),
+                               netlist=FIX / "halfadder.json", level=level)
+        self.assertEqual(code, 0, out)
+        self.assertIn("check: PASS", out)
+        self.assertNotIn("functional: not checked", out)
+        self.assertIn("CA: RESULT: PASS ticks=7", out)
+
+    def test_build_ca_flag_needs_level(self):
+        code, out = run_main("build", ROOT / "examples" / "halfadder.v", "--ports", "a:in:1,y:out:1",
+                             "--ca", "-o", self.png)
+        self.assertEqual(code, 1, out)
+        self.assertIn("--level", out)
+
+    def test_check_ca_without_netlist_skips_functional_on_loop(self):
+        self.build()  # writes the one-DFF PNG (exit 3, no game)
+        self.assertTrue(has_feedback(Bitmap.from_png(self.png)))
+        cli = self.fake("RESULT: PASS ticks=9\n", 0)
+        real = run_ca_cli
+        with mock.patch.dict(os.environ, {"CASYNTH_CA_CLI": cli}), \
+                mock.patch("casynth.__main__.run_ca_cli",
+                           side_effect=lambda png, script, c, **kw: real(png, script, cli.split(" "), **kw)):
+            code, out = run_main("check", self.png, "--level", DFF_LEVEL, "--ca")
+        self.assertEqual(code, 0, out)
+        self.assertIn("functional: not checked", out)
+        self.assertIn("CA: RESULT: PASS ticks=9", out)

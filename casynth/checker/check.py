@@ -5,7 +5,7 @@ import random
 from dataclasses import dataclass
 
 from casynth.checker.drc import Issue, drc
-from casynth.checker.evaluate import CombLoop, evaluate_vectors
+from casynth.checker.evaluate import CombLoop, _nand_order, evaluate_vectors
 from casynth.checker.extract import extract
 from casynth.common import netlist as nlmod
 from casynth.common.bitmap import Bitmap
@@ -19,6 +19,7 @@ class Report:
     ok: bool
     issues: list[Issue]
     failures: list[str]
+    functional: bool = True  # False: vector evaluation was skipped (a design with state)
 
 
 def _vectors(spec: PortSpec, netlist, count: int, seed: int):
@@ -70,14 +71,16 @@ def _vectors(spec: PortSpec, netlist, count: int, seed: int):
 
 
 def check(bmp: Bitmap, spec: PortSpec, netlist: nlmod.Netlist | None = None,
-          vectors: int = 256, seed: int = 0) -> Report:
-    all_tests = list(_vectors(spec, netlist, vectors, seed))
+          vectors: int = 256, seed: int = 0, functional: bool = True) -> Report:
+    """Extraction + DRC, and (functional=True) evaluation of the test vectors. A design with state cannot be
+    evaluated as NAND logic: functional=False skips the vectors; the game judges it."""
+    all_tests = list(_vectors(spec, netlist, vectors, seed)) if functional else []
     failures = [prob for *_, prob in all_tests if prob]
     tests = [(n, v, e, m) for n, v, e, m, prob in all_tests if not prob]
     c = extract(bmp.padded(8))  # CA pads to a multiple of 8 before NAND detection
     issues = drc(c, spec)
     try:
-        got = evaluate_vectors(c, spec, [values for _, values, _, _ in tests])
+        got = evaluate_vectors(c, spec, [values for _, values, _, _ in tests]) if functional else []
     except CombLoop as e:
         failures.append(f"combinational loop: {e}")
         got = []
@@ -93,11 +96,22 @@ def check(bmp: Bitmap, spec: PortSpec, netlist: nlmod.Netlist | None = None,
                 failures.append(f"case {name}: {port} = {shown}, expected "
                                 f"{format(want, '0%db' % widths[port])}")
     ok = not failures and not any(i.level == "error" for i in issues)
-    return Report(ok, issues, failures)
+    return Report(ok, issues, failures, functional)
+
+
+def has_feedback(bmp: Bitmap) -> bool:
+    """True if the extracted circuit has a loop through NAND gates (state, or a combinational loop)."""
+    try:
+        _nand_order(extract(bmp.padded(8)))
+    except CombLoop:
+        return True
+    return False
 
 
 def format_report(r: Report, limit: int = 20) -> str:
     lines = ["check: " + ("PASS" if r.ok else "FAIL")]
+    if not r.functional:
+        lines.append("  functional: not checked (sequential design; judged by the game)")
     lines += [f"  {i.level} {i.code}: {i.msg}" for i in r.issues]
     lines += [f"  fail {f}" for f in r.failures[:limit]]
     if len(r.failures) > limit:
@@ -105,13 +119,13 @@ def format_report(r: Report, limit: int = 20) -> str:
     return "\n".join(lines)
 
 
-def main(argv: list[str], spec: PortSpec, netlist: nlmod.Netlist | None = None) -> int:
+def main(argv: list[str], spec: PortSpec, netlist: nlmod.Netlist | None = None, functional: bool = True) -> int:
     """`check <png>`; the CLI resolves --level/--ports/--netlist into `spec` and `netlist`."""
     ap = argparse.ArgumentParser(prog="casynth check")
     ap.add_argument("png")
     ap.add_argument("--vectors", type=int, default=256)
     ap.add_argument("--seed", type=int, default=0)
     args = ap.parse_args(argv)
-    r = check(Bitmap.from_png(args.png), spec, netlist, args.vectors, args.seed)
+    r = check(Bitmap.from_png(args.png), spec, netlist, args.vectors, args.seed, functional)
     print(format_report(r))
     return 0 if r.ok else 1
