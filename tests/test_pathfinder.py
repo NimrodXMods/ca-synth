@@ -157,6 +157,15 @@ class RouteAllTest(unittest.TestCase):
             route_all(lat, RouteParams(max_iters=3))
         self.assertTrue(ctx.exception.overused)
 
+    def test_failing_net_bbox_grows(self):
+        # the wall's only opening (3, 5) lies 3 rows off the terminals' row: margins 0 and 2 miss it, 4 reaches it
+        wall = {(3, j) for j in range(7) if j != 5}
+        lat = GridLattice(7, 7, {1: [(0, 2), (6, 2)]}, blocked=wall)
+        with self.assertRaises(RoutingFailed):
+            route_all(lat, RouteParams(bbox_margin=0, max_iters=2))
+        routes = route_all(lat, RouteParams(bbox_margin=0))
+        self.assertLegal(lat, routes)
+
     def test_deterministic(self):
         a = route_all(corridor_lattice(), RouteParams())
         b = route_all(corridor_lattice(), RouteParams())

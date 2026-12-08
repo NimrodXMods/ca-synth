@@ -34,7 +34,11 @@ class RoutingFailed(Exception):
 
 
 def route_all(lat: Lattice, params: RouteParams) -> dict[int, RoutedNet]:
-    """Route every net of `lat.terminals`; raise RoutingFailed if overuse remains after params.max_iters."""
+    """Route every net of `lat.terminals`.
+
+    Raises RoutingFailed if, after params.max_iters iterations, a resource is still overused or a net still has no
+    route (its terminals are then reported as overused nodes).
+    """
     return _Negotiation(lat, params).run()
 
 
@@ -43,7 +47,7 @@ class _Negotiation:
         self.lat, self.p = lat, params
         self.nets = sorted(lat.terminals)
         self.terms = {net: list(dict.fromkeys(lat.terminals[net])) for net in self.nets}
-        self.occ: dict[tuple[Node, str], int] = {}  # (node, resource) -> nets holding it
+        self.occ: dict[tuple[Node, str], int] = {}  # (node, resource) -> number of nets holding it
         self.hist: dict[tuple[Node, str], float] = {}  # (node, resource) -> history factor, default 1
         self.used: dict[int, dict[Node, str]] = {}  # net -> resources it holds per node
         self.edges: dict[int, set] = {}
