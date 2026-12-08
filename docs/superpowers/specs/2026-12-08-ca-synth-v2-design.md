@@ -140,8 +140,9 @@ types. Unsupported sequential cells (async reset, negative-edge, ...) fail synth
   gutter) of the cells before it; row y = top margin + sum of (height + gap) of the rows above; width/height are the
   tile's in that orientation. Canvas width = longest row. The pin strip, `x0`, margins and the inputs-north /
   outputs-south routing bias stay as in v1.
-- Initial placement: logic depth → row (depth 0 near the top, as v1 orders by depth), cells within a row in a stable
-  order; rows balanced to a target width (total cell width / R, R chosen so the canvas is roughly square — builder's
+- Initial placement: as v1, logic depth runs left to right (v1 put depth d in column d) and v1's within-depth order
+  picks the row; each row then holds its cells ordered by depth (correction 2026-12-08: an earlier draft said "depth
+  0 near the top"); rows balanced to a target width (total cell width / R, R chosen so the canvas is roughly square — builder's
   call). For depth, sequential cells' outputs count as depth-0 sources (the DFS cuts at sequential cells), and the DFS
   becomes iterative (TODO item).
 - Annealing: same cost terms as v1 (HPWL + congestion + crossing proxy) on the re-packed pixel positions, plus a
