@@ -3,6 +3,7 @@
 import io
 import os
 import re
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -80,6 +81,36 @@ class BuildTest(unittest.TestCase):
         code, out = run_main("check", png, "--level", os.path.join(KERNELS, "decoder_2bit.lua"))
         self.assertNotEqual(code, 0)
         self.assertIn("multi-layer PNG not supported in v1", out)
+
+LEVELS = ("halfadder", "fulladder", "adder4bit", "decoder1", "decoder2", "decoder_2bit",
+          "sevenseg", "shift1", "shift2", "barrel1")
+HAVE_YOSYS = bool(os.environ.get("CASYNTH_YOSYS") or shutil.which("yosys"))
+
+
+@unittest.skipUnless(HAVE_CA, "CA repo not available (set CASYNTH_CA_REPO)")
+class AllLevelsTest(unittest.TestCase):
+    def test_all_v1_levels_build_and_pass_check(self):
+        for name in LEVELS:
+            with self.subTest(level=name), tempfile.TemporaryDirectory() as tmp:
+                level = os.path.join(KERNELS, name + ".lua")
+                png = Path(tmp) / (name + ".png")
+                code, out = run_main("build", ROOT / "examples" / (name + ".v"), "--level", level,
+                                     "--netlist", FIX / (name + ".json"), "-o", png)
+                self.assertEqual(code, 0, out)
+                self.assertIn("check: PASS", out)
+                r = check(Bitmap.from_png(png), load_level(level))
+                self.assertTrue(r.ok, format_report(r))
+
+    @unittest.skipUnless(HAVE_YOSYS, "yosys not available (set CASYNTH_YOSYS)")
+    def test_nand_only_halfadder(self):
+        level = os.path.join(KERNELS, "halfadder.lua")
+        with tempfile.TemporaryDirectory() as tmp:
+            png = Path(tmp) / "halfadder_nand.png"
+            code, out = run_main("build", ROOT / "examples" / "halfadder.v", "--level", level,
+                                 "--nand-only", "-o", png)
+            self.assertEqual(code, 0, out)
+            self.assertIn("check: PASS", out)
+            self.assertTrue(png.exists())
 
 
 class CliTest(unittest.TestCase):
