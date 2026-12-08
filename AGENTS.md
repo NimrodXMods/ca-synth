@@ -69,7 +69,7 @@ gate, so `ca_cells.genlib` has `CA_TIE0`/`CA_TIE1` (`Y=CONST0/1`) and `ca_nand.g
 (never chosen). Outputs wired straight to inputs and constants appear as bare nets / `"0"`/`"1"` bits in the JSON (no
 cell).
 
-**CA fork worktree (`ca_cli`, in progress):** `R:\gitrepos\circuit-artist-cli`, branch `feat/ca-cli` (pushed to the fork as `feat/ca-cli`; from the fork's
+**CA fork worktree (`ca_cli`):** draft PR #21 upstream (https://github.com/lets-all-be-stupid-forever/circuit-artist/pull/21) tracks `feat/ca-cli`; commit any ca_cli change there and push to the fork so it lands in the PR; don't merge it into the fork's main (the user, 2026-12-08). `R:\gitrepos\circuit-artist-cli`, branch `feat/ca-cli` (pushed to the fork as `feat/ca-cli`; from the fork's
 `origin/main`; the clone at `R:\gitrepos\circuit-artist` stays on `main` as the rules reference). Build (PowerShell;
 works on the unmodified game too, ~4 min cold):
 `cmd /c '"C:\Program Files\Microsoft Visual Studio\18\Community\VC\Auxiliary\Build\vcvars64.bat" >nul && cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=RelWithDebInfo -DCA_CLI_TESTS=ON && cmake --build build'` (`-DCA_CLI_TESTS=ON` is needed to build/register the tests);
