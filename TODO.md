@@ -14,6 +14,9 @@
 - [ ] Router: 2-px lattice A* → PathFinder negotiated congestion → crossings as costed "vias" (no same-net 4-way
       junctions) → annealing placement → whitespace inflation on failure.
 - [ ] IO routing: inputs fan in along the north, outputs leave along the south (see AGENTS.md Decisions).
+- [ ] Placer sites are square, max(w,h) of the used tiles (`place/initial.py:_site_size`), so the 9-high
+      XOR/XNOR/OR/NOR tiles (Task 14b) waste site area; halfadder grew 40x64 -> 48x72. Use rectangular sites
+      (column width / row height) so the flat tiles pay off.
 - [ ] Timing: check net delay vs CA's 6000-tick limit; reset for sequential tiles (sim starts at X).
 
 ## v1 manual acceptance (CA Steam beta v1.1)
