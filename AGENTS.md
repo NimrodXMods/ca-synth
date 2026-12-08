@@ -52,7 +52,8 @@ python -m casynth check out\halfadder.png (--level L | --ports "a:in:1,b:in:1,s:
 python -m unittest discover -s tests -t . -v
 ```
 
-Env vars: `CASYNTH_YOSYS` (yosys exe), `CASYNTH_CA_REPO` (CA clone for level files, default `../circuit-artist`).
+Env vars: `CASYNTH_YOSYS` (yosys exe; falls back to `yosys` on PATH), `CASYNTH_CA_REPO` (used by the tests to locate the CA clone, default `../circuit-artist`; the CLI itself takes `--level` paths).
+Also `--top NAME` (default `top`) on both commands; `check` takes `--vectors N` (default 256, random vectors beyond 16 input bits) and `--seed N`.
 `build` exits 0 on a passing final check, 1 on bad input/port mismatch/failed check, 2 if routing didn't converge.
 `out/` is git-ignored.
 

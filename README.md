@@ -47,7 +47,8 @@ Environment variables:
 
 - `CASYNTH_YOSYS` - path to the yosys executable (on this machine `R:/oss-cad-suite/bin/yosys.exe`; its DLL
   directories are added to the subprocess `PATH` automatically, so a plain shell works).
-- `CASYNTH_CA_REPO` - CA clone holding the level scripts (default `../circuit-artist`).
+- `CASYNTH_CA_REPO` - used by the tests to locate the CA clone (default `../circuit-artist`); the CLI itself takes
+  `--level` paths.
 
 ## Quick start
 
@@ -60,12 +61,12 @@ python -m casynth check out/halfadder.png ^
 ```
 
 `build <design.v> (--level <lua> | --ports <spec>) -o <png> [--netlist <json>] [--nand-only] [--seed N]
-[--max-retries N] [-v]` synthesizes (or reads `--netlist`, a yosys JSON of CA cells), places, routes, writes the PNG
+[--max-retries N] [--top NAME] [-v]` synthesizes (or reads `--netlist`, a yosys JSON of CA cells), places, routes, writes the PNG
 and checks it. `--ports "a:in:1,b:in:1,sum:out:1"` gives the ports in declaration order instead of a level file.
-`check <png> (--level | --ports) [--netlist <json>]` verifies an existing PNG. Exit codes: 0 pass, 1 bad input or
+`check <png> (--level | --ports) [--netlist <json>] [--top NAME] [--vectors N] [--seed N]` verifies an existing PNG. Exit codes: 0 pass, 1 bad input or
 failed check, 2 routing did not converge.
 
-Tests: `python -m unittest discover -s tests -t . -v` (tests needing yosys or the CA clone skip without the env vars).
+Tests: `python -m unittest discover -s tests -t . -v` (tests needing yosys or the CA clone skip when yosys is neither at `CASYNTH_YOSYS` nor on `PATH`, or the CA clone is missing).
 
 ## Pipeline
 
