@@ -51,7 +51,13 @@ python ca_place_route.py nand_netlist.blif -o circuit.png [--channel N] [-v]
 ## Decisions
 
 - CA IO pins: both input and output pins sit at the upper left of the image, outputs below the inputs; the sim
-  doesn't currently let you choose pin placement. Preferred routing: inputs fan in from the north (along the top),
+  doesn't currently let you choose pin placement.
+- Treat the `RIGHT` port side as not working; place every port on the left edge (x=0) until proven otherwise.
+  (the user, 2026-12-07)
+- Port direction is named from the Lua script's side: `AddPortOut` = Lua drives = **circuit input**;
+  `AddPortIn` = Lua reads = **circuit output**. Left-edge pin y: first port starts at y=4, bit i at y+2i
+  (bit 0 on top), next port starts at previous port's last pin + 8; ins and outs share one sequence in
+  declaration order (`level_api.c:9-34`, see `docs/research/ca-rules.md`). Preferred routing: inputs fan in from the north (along the top),
   outputs leave to the south (along the bottom) — not east-in/west-out. (the user, 2026-12-07)
 
 ## Standing policies

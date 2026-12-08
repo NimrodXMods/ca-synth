@@ -1,10 +1,9 @@
 # TODO
 
 ## Next
-- [ ] IO pin positions: from example level `kernel.lua` files (`AddPortIn`/`AddPortOut`) derive exact pixel
-      coordinates for each port/bit, and how ports map to a design's top-level ports. Note: `ca-rules.md` reports a
-      3rd `AddPortOut`/`AddPortIn` argument selecting the right edge; the user reports pin placement isn't
-      selectable â€” reconcile against the CA source.
+- [ ] IO pin layout input: accept a port spec (name, width, direction, declaration order) — e.g. parsed from a
+      level's `_Setup()` or given on the command line — and compute pin pixels per AGENTS.md; check the
+      design's top-level ports match it.
 - [ ] Pixel-rule checker (Python, stdlib + Pillow): extract nets, crossings, NANDs from a PNG per `ca-rules.md`;
       use it as the test oracle for everything below.
 
