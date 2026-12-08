@@ -12,7 +12,7 @@ from casynth.common.ports import Port, PortSpec
 from casynth.common.tile import TilePin
 from casynth.place import (PlaceParams, RowPlan, initial_placement, pack, row_widths, target_width,
                            to_placement)
-from casynth.place.anneal import _Model, anneal, placement_cost
+from casynth.place.anneal import REFINE_TEMP, _Model, anneal, placement_cost
 from casynth.place.initial import depths
 from casynth.place.widen import STEP_PX, widen
 from casynth.synth.read_json import read_yosys_json
@@ -141,11 +141,14 @@ class AnnealTest(unittest.TestCase):
             # incremental cost and positions agree with a from-scratch evaluation of the moved plan
             self.assertAlmostEqual(m.total(), placement_cost(nl, self.tiles, spec, after, self.params), delta=1e-6)
             pos = pack(after, nl, self.tiles, self.params)[0]
-            self.assertEqual({n: (x, y, m.orient[i]) for i, n in enumerate(m.names) for x, y in [m.pos[i]]}, pos)
+            self.assertEqual({n: (*m.position(i), m.orient[i]) for i, n in enumerate(m.names)}, pos)
             if rng.random() < 0.5:
                 m.undo(undo)
                 self.assertEqual(m.plan(), before)
                 self.assertEqual(m.total(), cost)
+            else:
+                m.commit(undo)
+                self.assertEqual(m.adj, _Model(nl, self.tiles, spec, after, self.params).adj)  # crossing sets
         self.assertEqual(kinds, {"swap", "move", "orient"})
 
     def test_wide_cell_rows_balanced(self):
@@ -160,6 +163,52 @@ class AnnealTest(unittest.TestCase):
                 self.assertLessEqual(max(row_widths(start, nl, tiles, params)), limit)
                 final = anneal(nl, tiles, spec, start, params)
                 self.assertLessEqual(max(row_widths(final, nl, tiles, params)), limit)
+
+
+class RefineTest(unittest.TestCase):
+    """The refine after widen keeps what widen gave: no canvas shrink, no lost row, gapped cells in place."""
+
+    def setUp(self):
+        self.tiles, self.params = load_library(), PlaceParams()
+        self.nl, self.spec = load("adder4bit")
+        self.start = anneal(self.nl, self.tiles, self.spec,
+                            initial_placement(self.nl, self.tiles, self.spec, self.params), self.params)
+
+    def place(self, plan):
+        return to_placement(self.nl, self.tiles, self.spec, plan, self.params)
+
+    def test_widen_refine_never_shrinks_the_canvas(self):
+        patterns = {  # overused lattice nodes for a placement
+            "centre": lambda pl: [(pl.width // 4 + di, pl.height // 4 + dj) for di in (-3, 0, 3) for dj in (-3, 0, 3)],
+            "east": lambda pl: [((pl.width - 2) // 2, j) for j in range(2, pl.height // 2, 5)],
+        }
+        for name, nodes in patterns.items():
+            with self.subTest(pattern=name):
+                plan, pl = self.start, self.place(self.start)
+                for _ in range(3):
+                    widened = widen(plan, pl, nodes(pl), self.nl, self.tiles, self.params)
+                    wide = self.place(widened)
+                    plan = anneal(self.nl, self.tiles, self.spec, widened, self.params, t_start=REFINE_TEMP)
+                    refined = self.place(plan)
+                    self.assertGreaterEqual(refined.width, wide.width)
+                    self.assertGreaterEqual(refined.height, wide.height)
+                    self.assertEqual(len(plan.rows), len(widened.rows))
+                    where = {n: (r, k) for r, row in enumerate(widened.rows) for k, (n, _) in enumerate(row)}
+                    rows = {n: r for r, row in enumerate(plan.rows) for n, _ in row}
+                    for n in widened.cell_gap:  # gapped cells keep their row and orientation
+                        self.assertEqual(rows[n], where[n][0])
+                    pl = refined
+
+    def test_orient_moves_keep_row_height(self):
+        m = _Model(self.nl, self.tiles, self.spec, self.start, self.params)
+        rng = random.Random(3)
+        for _ in range(500):
+            move = m.random_move(rng, 3)
+            if move and move[0] == "orient":
+                heights = list(m.heights)
+                _d, undo = m.apply(move)
+                self.assertEqual(m.heights, heights)
+                m.undo(undo)
 
 
 class WidenTest(unittest.TestCase):
