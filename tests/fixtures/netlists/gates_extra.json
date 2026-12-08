@@ -1,0 +1,122 @@
+{
+  "creator": "hand-written",
+  "modules": {
+    "top": {
+      "attributes": {
+        "top": "00000000000000000000000000000001"
+      },
+      "ports": {
+        "a": {
+          "direction": "input",
+          "bits": [
+            2
+          ]
+        },
+        "b": {
+          "direction": "input",
+          "bits": [
+            3
+          ]
+        },
+        "y_or": {
+          "direction": "output",
+          "bits": [
+            4
+          ]
+        },
+        "y_nor": {
+          "direction": "output",
+          "bits": [
+            5
+          ]
+        },
+        "y_xnor": {
+          "direction": "output",
+          "bits": [
+            6
+          ]
+        },
+        "y_buf": {
+          "direction": "output",
+          "bits": [
+            7
+          ]
+        },
+        "y_one": {
+          "direction": "output",
+          "bits": [
+            "1"
+          ]
+        }
+      },
+      "cells": {
+        "u_or": {
+          "hide_name": 1,
+          "type": "CA_OR2",
+          "parameters": {},
+          "attributes": {},
+          "connections": {
+            "A": [
+              2
+            ],
+            "B": [
+              3
+            ],
+            "Y": [
+              4
+            ]
+          }
+        },
+        "u_nor": {
+          "hide_name": 1,
+          "type": "CA_NOR2",
+          "parameters": {},
+          "attributes": {},
+          "connections": {
+            "A": [
+              2
+            ],
+            "B": [
+              3
+            ],
+            "Y": [
+              5
+            ]
+          }
+        },
+        "u_xnor": {
+          "hide_name": 1,
+          "type": "CA_XNOR2",
+          "parameters": {},
+          "attributes": {},
+          "connections": {
+            "A": [
+              2
+            ],
+            "B": [
+              3
+            ],
+            "Y": [
+              6
+            ]
+          }
+        },
+        "u_buf": {
+          "hide_name": 1,
+          "type": "CA_BUF",
+          "parameters": {},
+          "attributes": {},
+          "connections": {
+            "A": [
+              2
+            ],
+            "Y": [
+              7
+            ]
+          }
+        }
+      },
+      "netnames": {}
+    }
+  }
+}

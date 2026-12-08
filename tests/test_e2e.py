@@ -17,6 +17,7 @@ from PIL import Image
 from casynth.__main__ import main
 from casynth.checker.check import check, format_report
 from casynth.common.bitmap import Bitmap
+from casynth.common.ports import Port, PortSpec
 from casynth.portspec import load_level
 from casynth.route.pathfinder import RoutingFailed
 
@@ -158,6 +159,122 @@ class CliTest(unittest.TestCase):
             self.assertEqual(code, 0, out)
             self.assertIn("check: PASS", out)
             self.assertTrue(png.exists())
+
+HA_PORTS = "a:in:1,b:in:1,sum_a_b:out:1,carry:out:1"
+HA_NETLIST = FIX / "halfadder.json"
+
+
+def build_halfadder(png):
+    code, out = run_main("build", ROOT / "examples" / "halfadder.v", "--ports", HA_PORTS,
+                         "--netlist", HA_NETLIST, "-o", png)
+    assert code == 0, out
+
+
+class CheckRobustnessTest(unittest.TestCase):
+    def setUp(self):
+        self._tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self._tmp.cleanup)
+        self.png = Path(self._tmp.name) / "ha.png"
+        build_halfadder(self.png)
+
+    def test_check_with_netlist_passes(self):
+        code, out = run_main("check", self.png, "--ports", HA_PORTS, "--netlist", HA_NETLIST)
+        self.assertEqual(code, 0, out)
+        self.assertIn("check: PASS", out)
+
+    def test_renamed_outputs_fail(self):
+        code, out = run_main("check", self.png, "--ports", "a:in:1,b:in:1,s:out:1,c:out:1",
+                             "--netlist", HA_NETLIST)
+        self.assertEqual(code, 1, out)
+        self.assertNotIn("PASS", out)
+        self.assertIn("'s'", out)
+        self.assertIn("sum_a_b", out)
+
+    def test_renamed_inputs_fail_without_traceback(self):
+        p = run_cli("check", self.png, "--ports", "x:in:1,y:in:1,sum_a_b:out:1,carry:out:1",
+                    "--netlist", HA_NETLIST)
+        self.assertEqual(p.returncode, 1, p.stdout + p.stderr)
+        self.assertNotIn("Traceback", p.stderr)
+        self.assertIn("'x'", p.stdout)
+
+    def test_case_missing_output_port_fails(self):
+        spec = PortSpec([Port("a", 1, True), Port("b", 1, True), Port("sum_a_b", 1, False),
+                         Port("carry", 1, False)],
+                        [{"a": 1, "b": 1, "sum_a_b": 0}], ["partial"])
+        r = check(Bitmap.from_png(self.png), spec)
+        self.assertFalse(r.ok)
+        self.assertTrue(any("carry" in f and "partial" in f for f in r.failures), r.failures)
+
+    def test_case_missing_input_value_is_clear_error(self):
+        spec = PortSpec([Port("a", 1, True), Port("b", 1, True), Port("sum_a_b", 1, False),
+                         Port("carry", 1, False)],
+                        [{"a": 1, "sum_a_b": 1, "carry": 0}], ["noB"])
+        r = check(Bitmap.from_png(self.png), spec)
+        self.assertFalse(r.ok)
+        self.assertTrue(any("'b'" in f for f in r.failures), r.failures)
+
+    def test_non_rgba_png_rejected(self):
+        msg = "PNG must be 8-bit RGBA: Circuit Artist misreads other formats (see BUGS.md)"
+        for mode in ("RGB", "L"):
+            with self.subTest(mode=mode):
+                png = Path(self._tmp.name) / (mode + ".png")
+                Image.open(self.png).convert(mode).save(png)
+                code, out = run_main("check", png, "--ports", HA_PORTS, "--netlist", HA_NETLIST)
+                self.assertEqual(code, 1, out)
+                self.assertIn(msg, out)
+
+    def test_build_out_must_be_png(self):
+        for name in ("out.bmp", "out", "out.png.txt"):
+            with self.subTest(name=name):
+                out_path = Path(self._tmp.name) / name
+                code, out = run_main("build", ROOT / "examples" / "halfadder.v", "--ports", HA_PORTS,
+                                     "--netlist", HA_NETLIST, "-o", out_path)
+                self.assertEqual(code, 1, out)
+                self.assertIn(".png", out)
+                self.assertFalse(out_path.exists())
+
+    def test_build_out_uppercase_png_ok(self):
+        out_path = Path(self._tmp.name) / "OUT.PNG"
+        code, out = run_main("build", ROOT / "examples" / "halfadder.v", "--ports", HA_PORTS,
+                             "--netlist", HA_NETLIST, "-o", out_path)
+        self.assertEqual(code, 0, out)
+
+    def test_build_unwritable_out_is_clean_error(self):
+        blocker = Path(self._tmp.name) / "blocker.png"
+        blocker.mkdir()  # a directory where the file should go
+        p = run_cli("build", ROOT / "examples" / "halfadder.v", "--ports", HA_PORTS,
+                    "--netlist", HA_NETLIST, "-o", blocker)
+        self.assertEqual(p.returncode, 1, p.stdout + p.stderr)
+        self.assertNotIn("Traceback", p.stderr)
+
+    def test_negative_max_retries_is_usage_error(self):
+        p = run_cli("build", ROOT / "examples" / "halfadder.v", "--ports", HA_PORTS,
+                    "--netlist", HA_NETLIST, "-o", Path(self._tmp.name) / "x.png", "--max-retries", "-1")
+        self.assertEqual(p.returncode, 2)
+        self.assertIn("max-retries", p.stderr)
+
+    def test_unsupported_level_form_suggests_ports(self):
+        lua = Path(self._tmp.name) / "weird.lua"
+        lua.write_text("-- nothing recognisable\n", encoding="utf-8")
+        code, out = run_main("check", self.png, "--level", lua)
+        self.assertEqual(code, 1, out)
+        self.assertIn("--ports", out)
+        self.assertIn("name:in|out:width", out)
+
+
+class GatesExtraTest(unittest.TestCase):
+    """OR2, NOR2, XNOR2, BUF and TIE1 through place, route, render and check."""
+
+    def test_gates_extra(self):
+        ports = "a:in:1,b:in:1,y_or:out:1,y_nor:out:1,y_xnor:out:1,y_buf:out:1,y_one:out:1"
+        with tempfile.TemporaryDirectory() as tmp:
+            png = Path(tmp) / "gates_extra.png"
+            code, out = run_main("build", ROOT / "examples" / "halfadder.v", "--ports", ports,
+                                 "--netlist", FIX / "gates_extra.json", "-o", png)
+            self.assertEqual(code, 0, out)
+            self.assertIn("check: PASS", out)
+            code, out = run_main("check", png, "--ports", ports, "--netlist", FIX / "gates_extra.json")
+            self.assertEqual(code, 0, out)
 
 
 if __name__ == "__main__":

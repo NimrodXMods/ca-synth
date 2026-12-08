@@ -22,14 +22,28 @@ class Report:
 
 
 def _vectors(spec: PortSpec, netlist, count: int, seed: int):
-    """(name, input values, expected output values) per test vector."""
+    """(name, input values, expected output values, problem) per test vector.
+
+    `problem` is None, or why the vector cannot be run: an input value or an expected output is missing."""
     inputs = [p for p in spec.ports if p.is_input]
-    outputs = {p.name for p in spec.ports if not p.is_input}
+    outputs = [p.name for p in spec.ports if not p.is_input]
+
+    def problem(name, values, expect):
+        no_in = [p.name for p in inputs if p.name not in values]
+        if no_in:
+            return "case %s: no value for input port(s) %s" % (name, ", ".join("'%s'" % n for n in no_in))
+        no_out = [n for n in outputs if n not in expect]
+        if no_out:
+            return ("case %s: no expected value for output port(s) %s, so they cannot be checked"
+                    % (name, ", ".join("'%s'" % n for n in no_out)))
+        return None
+
     if spec.cases:
         for i, case in enumerate(spec.cases):
             name = spec.case_names[i] if i < len(spec.case_names) and spec.case_names[i] else f"#{i}"
-            yield (name, {p.name: case[p.name] for p in inputs},
-                   {k: v for k, v in case.items() if k in outputs})
+            values = {p.name: case[p.name] for p in inputs if p.name in case}
+            expect = {k: v for k, v in case.items() if k in outputs}
+            yield name, values, expect, problem(name, values, expect)
         return
     if netlist is None:
         raise ValueError("level has no test cases and no reference netlist was given")
@@ -45,16 +59,22 @@ def _vectors(spec: PortSpec, netlist, count: int, seed: int):
             values[p.name] = raw & ((1 << p.width) - 1)
             raw >>= p.width
         name = " ".join(f"{k}={v}" for k, v in values.items())
-        expect = nlmod.evaluate(netlist, values)
-        yield name, values, {k: v for k, v in expect.items() if k in outputs}
+        try:
+            expect = nlmod.evaluate(netlist, values)
+        except (KeyError, ValueError) as e:
+            yield name, values, {}, f"case {name}: the reference netlist cannot be evaluated ({e!r})"
+            continue
+        expect = {k: v for k, v in expect.items() if k in outputs}
+        yield name, values, expect, problem(name, values, expect)
 
 
 def check(bmp: Bitmap, spec: PortSpec, netlist: nlmod.Netlist | None = None,
           vectors: int = 256, seed: int = 0) -> Report:
-    tests = list(_vectors(spec, netlist, vectors, seed))
+    all_tests = list(_vectors(spec, netlist, vectors, seed))
+    failures = [prob for _, _, _, prob in all_tests if prob]
+    tests = [(n, v, e) for n, v, e, prob in all_tests if not prob]
     c = extract(bmp.padded(8))  # CA pads to a multiple of 8 before NAND detection
     issues = drc(c, spec)
-    failures = []
     try:
         got = evaluate_vectors(c, spec, [values for _, values, _ in tests])
     except CombLoop as e:

@@ -33,6 +33,7 @@ from casynth.synth.run import SynthError, synthesize
 
 LAYER_MAGIC = (7, 11, 17)  # CA img.c:14-16, stored as 255 - alpha of the first pixels of row 0
 MULTILAYER_MSG = "multi-layer PNG not supported in v1"
+RGBA_MSG = "PNG must be 8-bit RGBA: Circuit Artist misreads other formats (see BUGS.md)"
 MAX_REPORTED = 40  # overused node locations listed when routing fails
 
 
@@ -52,6 +53,18 @@ def is_multilayer_png(path) -> bool:
         rgba = img.convert("RGBA")
         alpha = [rgba.getpixel((k % rgba.width, k // rgba.width))[3] for k in range(3)]  # first pixels in memory
     return tuple(255 - a for a in alpha) == LAYER_MAGIC
+
+
+def png_mode(path) -> str:
+    with Image.open(path) as img:
+        return img.mode
+
+
+def non_negative(text: str) -> int:
+    n = int(text)
+    if n < 0:
+        raise argparse.ArgumentTypeError("must be >= 0")
+    return n
 
 
 def count_crossings(routes, terminals) -> int:
@@ -96,7 +109,7 @@ def _parser() -> argparse.ArgumentParser:
     b.add_argument("-o", "--out", required=True, help="output PNG")
     b.add_argument("--nand-only", action="store_true", help="map to NAND2 (plus ties) only")
     b.add_argument("--seed", type=int, default=1, help="placement seed (default: 1)")
-    b.add_argument("--max-retries", type=int, default=6,
+    b.add_argument("--max-retries", type=non_negative, default=6,
                    help="widen-and-retry rounds after a routing failure (default: 6)")
     b.add_argument("-v", "--verbose", action="store_true")
 
@@ -110,6 +123,8 @@ def _parser() -> argparse.ArgumentParser:
 
 
 def build(args) -> int:
+    if Path(args.out).suffix.lower() != ".png":
+        raise CliError(f"output file {args.out} must have a .png extension")
     spec = _load_spec(args)
     if args.netlist:
         nl = _read_netlist(args.netlist, args.top)
@@ -167,8 +182,11 @@ def build(args) -> int:
 
     bmp = render(Layout(pl, routes), tiles, nl, spec)
     out = Path(args.out)
-    out.parent.mkdir(parents=True, exist_ok=True)
-    bmp.save_png(out)
+    try:
+        out.parent.mkdir(parents=True, exist_ok=True)
+        bmp.save_png(out)
+    except (OSError, ValueError) as e:
+        raise CliError(f"cannot write {out}: {e}")
     report = checker.check(Bitmap.from_png(out), spec, nl)
 
     types = Counter(c.type for c in nl.cells)
@@ -192,12 +210,23 @@ def _anneal(nl, tiles, spec, grid, assign, params, t_start, verbose):
 def check_png(args) -> int:
     spec = _load_spec(args)
     nl = _read_netlist(args.netlist, args.top) if args.netlist else None
+    if nl is not None:
+        mismatch = match_netlist(spec, nl)
+        if mismatch:
+            say("error: the netlist's ports do not match the spec:")
+            for m in mismatch:
+                say("  " + m)
+            return 1
     try:
         multilayer = is_multilayer_png(args.png)
-    except OSError as e:
+        mode = png_mode(args.png)
+    except (OSError, ValueError) as e:
         raise CliError(f"cannot read {args.png}: {e}")
     if multilayer:
         say(f"error: {args.png}: {MULTILAYER_MSG}")
+        return 1
+    if mode != "RGBA":
+        say(f"error: {args.png}: {RGBA_MSG}")
         return 1
     try:
         return checker.main([args.png, "--vectors", str(args.vectors), "--seed", str(args.seed)], spec, nl)

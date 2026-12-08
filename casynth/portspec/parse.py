@@ -122,7 +122,9 @@ def parse_level(text):
     else:
         spec = _parse_addport(text)
     if not spec.ports:
-        raise PortSpecError("no ports found in level")
+        raise PortSpecError(
+            "no ports found in level (unsupported level form); give the ports with --ports instead, "
+            "e.g. --ports \"a:in:1,b:in:1,sum:out:1\" (name:in|out:width, comma separated, in declaration order)")
     return spec
 
 

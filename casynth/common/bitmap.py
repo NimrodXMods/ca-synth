@@ -51,7 +51,7 @@ class Bitmap:
                 v = self.data[y * self.w + x]
                 if v:
                     img.putpixel((x, y), PALETTE.get(v, PALETTE[1]) + (255,))
-        img.save(path)
+        img.save(path, format="PNG")
 
     def padded(self, mult: int = 8) -> "Bitmap":
         nw = -(-self.w // mult) * mult
