@@ -1,0 +1,100 @@
+"""Initial placement: columns by logic depth, rows by the mean row of the drivers."""
+
+from casynth.common.celltypes import CELL_TYPES
+from casynth.common.geometry import transformed_size
+from casynth.common.layout import PIN_STRIP, PlacedCell, Placement
+from casynth.common.netlist import Netlist
+from casynth.common.ports import PortSpec, pin_positions
+from casynth.common.tile import Tile
+from casynth.place.grid import SiteGrid
+
+
+def _site_size(nl: Netlist, tiles: dict[str, Tile]) -> int:
+    used = [tiles[c.type] for c in nl.cells] or list(tiles.values())
+    side = max((max(t.w, t.h) for t in used), default=2)
+    return side + (side % 2)
+
+
+def _depths(nl: Netlist) -> dict[str, int]:
+    driver = {}
+    for cell in nl.cells:
+        for pin in CELL_TYPES[cell.type].outputs:
+            driver[cell.pins[pin]] = cell
+    depth: dict[str, int] = {}
+
+    def visit(cell, active):
+        if cell.name in depth:
+            return depth[cell.name]
+        if cell.name in active:
+            raise ValueError("combinational loop through cell " + cell.name)
+        active.add(cell.name)
+        d = 0
+        for pin in CELL_TYPES[cell.type].inputs:
+            src = driver.get(cell.pins[pin])
+            if src is not None:
+                d = max(d, visit(src, active) + 1)
+        active.discard(cell.name)
+        depth[cell.name] = d
+        return d
+
+    for cell in nl.cells:
+        visit(cell, set())
+    return depth
+
+
+def initial_placement(nl, tiles, spec, params):
+    """Return (SiteGrid, Assignment): cell -> (column, row, orientation 0)."""
+
+    site = _site_size(nl, tiles)
+    depth = _depths(nl)
+    ncols = max(depth.values(), default=-1) + 1
+    columns: list[list] = [[] for _ in range(ncols)]
+    for cell in nl.cells:
+        columns[depth[cell.name]].append(cell)
+    nrows = max((len(c) for c in columns), default=0)
+    grid = SiteGrid(ncols, nrows, site, [params.gutter_px] * ncols, [params.gutter_px] * nrows,
+                    PIN_STRIP + params.gutter_px, params.margin_top_px)
+
+    pitch = site + params.gutter_px
+    input_row = {}  # net -> row-equivalent of the circuit input pin driving it
+    pins = pin_positions(spec)
+    for port, nets in nl.inputs.items():
+        for bit, net in enumerate(nets):
+            if (port, bit) in pins:
+                input_row.setdefault(net, (pins[(port, bit)][1] - grid.y0) / pitch)
+    driver_net = {}
+    assign = {}
+    for c, col in enumerate(columns):
+        def key(cell):
+            rows = []
+            for pin in CELL_TYPES[cell.type].inputs:
+                net = cell.pins[pin]
+                if net in driver_net:
+                    rows.append(driver_net[net])
+                elif net in input_row:
+                    rows.append(input_row[net])
+            return (sum(rows) / len(rows) if rows else 0.0, cell.name)
+        for r, cell in enumerate(sorted(col, key=key)):
+            assign[cell.name] = (c, r, 0)
+            for pin in CELL_TYPES[cell.type].outputs:
+                driver_net[cell.pins[pin]] = r
+    return grid, assign
+
+
+def to_placement(nl, tiles, spec, grid, assign, params):
+    """Pixel Placement covering all tiles, the right gutter, the bottom margin and every level pin."""
+    cells = {}
+    right = bottom = 0
+    types = {c.name: c.type for c in nl.cells}
+    for name, (c, r, o) in assign.items():
+        x, y = grid.origin(c, r)
+        cells[name] = PlacedCell(name, x, y, o)
+        w, h = transformed_size(tiles[types[name]].w, tiles[types[name]].h, o)
+        right = max(right, x + w)
+        bottom = max(bottom, y + h)
+    width = max(right, grid.x0) + params.gutter_px
+    height = bottom + params.margin_bottom_px
+    pins = pin_positions(spec)
+    if pins:
+        height = max(height, max(y for _, y in pins.values()) + 2)
+    return Placement(cells, width, height)
