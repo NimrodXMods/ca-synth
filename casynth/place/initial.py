@@ -6,9 +6,16 @@ from casynth.common.ports import pin_positions
 
 
 def depths(nl: Netlist) -> dict[str, int]:
-    """Cell name -> logic depth (0 = fed only by level inputs or constants); ValueError on a combinational loop."""
+    """Cell name -> logic depth (0 = fed only by level inputs, constants or sequential cells); ValueError on a
+    combinational loop.
+
+    A sequential cell's output starts a new path at depth 0, like a circuit input (so a loop through a flip-flop
+    or latch is no loop here); the sequential cell itself gets a depth from its inputs as usual.
+    """
     driver = {}
     for cell in nl.cells:
+        if CELL_TYPES[cell.type].sequential:
+            continue
         for pin in CELL_TYPES[cell.type].outputs:
             driver[cell.pins[pin]] = cell
     depth: dict[str, int] = {}

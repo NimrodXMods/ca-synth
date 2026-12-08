@@ -38,5 +38,6 @@ CELL_TYPES: dict[str, CellType] = {t.name: t for t in (
     # user's docs/research/seq-cells-ref.png.
     CellType("CA_DFF", ("D", "C"), ("Q",), 11, _stateful, sequential=True),  # rising-edge D flip-flop
     CellType("CA_DLATCH", ("D", "E"), ("Q",), 5, _stateful, sequential=True),  # transparent while E=1
-    CellType("CA_RSLATCH", ("S", "R"), ("Q",), 4, _stateful, sequential=True),  # set/reset latch
+    # Set/reset latch, set-dominant: Q = S | (!R & Q). Releasing S = R = 1 to 0, 0 races (Q is then undefined).
+    CellType("CA_RSLATCH", ("S", "R"), ("Q",), 4, _stateful, sequential=True),
 )}

@@ -1,6 +1,9 @@
+read_verilog -lib {cells_lib}
 read_verilog {verilog}
 hierarchy -check -top {top}
 synth -flatten -top {top}
+dfflegalize -cell $_DFF_P_ x -cell $_DLATCH_P_ x
+techmap -map {seq_map}
 abc -genlib {genlib}
 opt_clean
 write_json {json}

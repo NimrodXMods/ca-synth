@@ -62,6 +62,25 @@ class DepthTest(unittest.TestCase):
         with self.assertRaises(ValueError):
             depths(nl)
 
+    def test_depths_cut_at_sequential_cells(self):
+        # A flip-flop with enable: q = e ? d : q, the MUX2 reads the flip-flop's own Q.
+        nl = Netlist([Cell("m", "CA_MUX2", {"A": 4, "B": 1, "S": 2, "Y": 5}),
+                      Cell("f", "CA_DFF", {"D": 5, "C": 3, "Q": 4}),
+                      Cell("i", "CA_INV", {"A": 4, "Y": 6})],
+                     {"d": [1], "e": [2], "clk": [3]}, {"q": [4], "nq": [6]})
+        self.assertEqual(depths(nl), {"m": 0, "f": 1, "i": 0})
+        spec = PortSpec([Port("d", 1, True), Port("e", 1, True), Port("clk", 1, True),
+                         Port("q", 1, False), Port("nq", 1, False)])
+        plan = initial_placement(nl, load_library(), spec, PlaceParams())
+        self.assertEqual(cells_of(plan), ["f", "i", "m"])
+
+    def test_depths_combinational_loop_beside_flip_flop_raises(self):
+        nl = Netlist([Cell("f", "CA_DFF", {"D": 1, "C": 2, "Q": 3}),
+                      Cell("u0", "CA_NAND2", {"A": 3, "B": 5, "Y": 4}),
+                      Cell("u1", "CA_INV", {"A": 4, "Y": 5})], {"d": [1], "c": [2]}, {"y": [5]})
+        with self.assertRaises(ValueError):
+            depths(nl)
+
     def test_tie_cell_is_depth_zero(self):
         nl = Netlist([Cell("t", "CA_TIE1", {"Y": 1}), Cell("u", "CA_INV", {"A": 1, "Y": 2})], {}, {"y": [2]})
         self.assertEqual(depths(nl), {"t": 0, "u": 1})

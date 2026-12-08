@@ -1,4 +1,4 @@
-"""Read a yosys `write_json` netlist of CA cells into a casynth Netlist."""
+"""Read a yosys `write_json` netlist of CA cells (mapped or instantiated, any CELL_TYPES key) into a casynth Netlist."""
 
 import json
 from pathlib import Path
@@ -38,6 +38,10 @@ def read_yosys_json(path: Path, top: str = "top") -> Netlist:
     for name, c in mod.get("cells", {}).items():
         if c["type"] not in CELL_TYPES:
             raise ValueError("unknown cell type %r (cell %s)" % (c["type"], name))
+        ct = CELL_TYPES[c["type"]]
+        missing = [p for p in ct.inputs + ct.outputs if p not in c["connections"]]
+        if missing:
+            raise ValueError("cell %s (%s): pin(s) %s not connected" % (name, c["type"], ", ".join(missing)))
         pins = {}
         for pin, bits in c["connections"].items():
             if len(bits) != 1:

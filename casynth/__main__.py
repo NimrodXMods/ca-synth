@@ -29,6 +29,7 @@ from casynth.route.astar import resources_used
 from casynth.route.lattice import build_lattice
 from casynth.route.pathfinder import RouteParams, RoutingFailed, route_all
 from casynth.synth.read_json import read_yosys_json
+from casynth.synth.rsmatch import recognize_rs_latches
 from casynth.synth.run import SynthError, synthesize
 
 LAYER_MAGIC = (7, 11, 17)  # CA img.c:14-16, stored as 255 - alpha of the first pixels of row 0
@@ -93,10 +94,12 @@ def _load_spec(args):
 
 
 def _read_netlist(path, top):
+    """The netlist (synthesised or --netlist), with set/reset-pattern D latches turned into CA_RSLATCH."""
     try:
-        return read_yosys_json(Path(path), top)
+        nl = read_yosys_json(Path(path), top)
     except (OSError, ValueError, KeyError) as e:
         raise CliError(f"cannot read netlist {path}: {e}")
+    return recognize_rs_latches(nl)
 
 
 def _parser() -> argparse.ArgumentParser:
