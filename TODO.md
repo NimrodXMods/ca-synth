@@ -37,6 +37,13 @@ including halfadder and adder4bit, needs a re-test on the current tiles.
 - [ ] Multi-layer output: CA supports up to 3 layers (`MAX_LAYERS`, common.h:19), stored as tiles of one PNG
       (alpha-encoded magic, img.c:1170-1174), with per-layer wire R/C (`r_per_w`/`c_per_w`). Research how layers
       interconnect before using them for routing. v1 is single-layer. (the user, 2026-12-07)
+- [ ] Wire-delay check: CA rejects over-long nets (`STATUS_TOOSLOW`, sim.c:570-612, SIM_MAX_WIRE_DELAY 6000);
+      the checker does not model it. Add a crude Elmore estimate before designs get large (v1 nets are far below).
+- [ ] Level parser: accept `2` (don't-care) test tokens; reject width 0; ignore AddPort calls inside Lua comments.
+- [ ] Placement: make the logic-depth DFS iterative (recursion limit near ~1000 levels).
+- [ ] Tests: anneal test should assert a strict cost decrease on adder4bit; commit an incremental-vs-full cost check;
+      add a NAND(X,0)=1 evaluator regression test; attach outward stubs to every tile pin in all 8 orientations.
+      (Deferred minors from the v1 reviews, 2026-12-07.)
 
 ## Cleanup
 - [x] Old experiment removed (`ca_place_route.py`, `synth.ys`, `NAND2.genlib`, `run.bat`, ...).
