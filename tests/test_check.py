@@ -168,6 +168,11 @@ class NetlistTests(unittest.TestCase):
                 with self.subTest(a=a, b=b):
                     self.assertEqual(evaluate(self.nl, {"a": a, "b": b}), {"y": 1 - (a ^ b)})
 
+    def test_evaluate_refuses_sequential(self):
+        nl = Netlist([Cell("ff", "CA_DFF", {"D": 0, "C": 1, "Q": 2})], {"d": [0], "c": [1]}, {"q": [2]})
+        with self.assertRaisesRegex(ValueError, "sequential cell"):
+            evaluate(nl, {"d": 1, "c": 1})
+
     def test_net_terminals(self):
         t = net_terminals(self.nl)
         self.assertEqual(set(t[2]), {Terminal("x0", "Y"), Terminal("i0", "A")})

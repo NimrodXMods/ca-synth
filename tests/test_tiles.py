@@ -103,6 +103,8 @@ class TileTests(unittest.TestCase):
     def test_tile_function_all_orientations(self):
         for name, t in self.lib.items():
             ct = CELL_TYPES[name]
+            if ct.sequential:
+                continue  # NAND feedback loops: judged in the game (tests/test_ca_cells_e2e.py)
             for o in range(8):
                 ot = t.oriented(o)
                 c, _ = _wired(ot)
@@ -112,6 +114,31 @@ class TileTests(unittest.TestCase):
                     v = dict(zip(ct.inputs, bits))
                     with self.subTest(cell=name, o=o, inputs=v):
                         self.assertEqual(eval_tile(ot, v), ct.func(v))
+
+    def test_seq_tiles_valid(self):
+        expected = {"CA_DFF": (("D", "C"), ("Q",)), "CA_DLATCH": (("D", "E"), ("Q",)),
+                    "CA_RSLATCH": (("S", "R"), ("Q",))}
+        for name, (ins, outs) in expected.items():
+            with self.subTest(cell=name):
+                ct = CELL_TYPES[name]
+                self.assertTrue(ct.sequential)
+                self.assertEqual((ct.inputs, ct.outputs), (ins, outs))
+                with self.assertRaisesRegex(ValueError, "sequential cell"):
+                    ct.func({p: 0 for p in ins})
+                t = self.lib[name]
+                self.assertEqual(set(t.pins), set(ins) | set(outs))
+                for p in ins:
+                    self.assertEqual(t.pins[p].x, 0)  # inputs on the west edge
+                for p in outs:
+                    self.assertEqual(t.pins[p].x, t.w - 1)  # output on the east edge
+                for o in range(8):
+                    ot = t.oriented(o)
+                    ot.validate()
+                    c, pin_net = _wired(ot)
+                    self.assertEqual(len(c.nands), ct.nands)
+                    self.assertNotIn(-1, pin_net.values())
+                    self.assertEqual(len(set(pin_net.values())), len(pin_net))  # no shorted pins
+        self.assertFalse(CELL_TYPES["CA_NAND2"].sequential)
 
     def test_nand_count_matches(self):
         for name, ct in CELL_TYPES.items():

@@ -68,7 +68,11 @@ def _topological(nl: Netlist) -> list[Cell]:
 
 
 def evaluate(nl: Netlist, values: dict[str, int]) -> dict[str, int]:
-    """Output port values for the given input port values (LSB = bit 0)."""
+    """Output port values for the given input port values (LSB = bit 0).
+
+    Raises ValueError("sequential cell") for a netlist with state: its outputs depend on history."""
+    if any(CELL_TYPES[c.type].sequential for c in nl.cells):
+        raise ValueError("sequential cell")
     net: dict[int, int] = {}
     for port, nets in nl.inputs.items():
         for bit, n in enumerate(nets):
