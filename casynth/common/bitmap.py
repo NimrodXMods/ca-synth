@@ -45,12 +45,12 @@ class Bitmap:
         return bm
 
     def save_png(self, path) -> None:
-        img = Image.new("RGB", (self.w, self.h), (0, 0, 0))
+        img = Image.new("RGBA", (self.w, self.h), (0, 0, 0, 255))  # RGBA: CA misreads RGB PNGs (BUGS.md)
         for y in range(self.h):
             for x in range(self.w):
                 v = self.data[y * self.w + x]
                 if v:
-                    img.putpixel((x, y), PALETTE.get(v, PALETTE[1]))
+                    img.putpixel((x, y), PALETTE.get(v, PALETTE[1]) + (255,))
         img.save(path)
 
     def padded(self, mult: int = 8) -> "Bitmap":

@@ -21,6 +21,19 @@ class TestBitmap(unittest.TestCase):
         self.assertEqual([bm.get(i, 0) != 0 for i in range(5)],
                          [False, False, False, True, True])
 
+    def test_save_png_is_rgba_alpha_255(self):
+        bm = Bitmap(4, 3)
+        bm.set(1, 1, 2)
+        bm.set(2, 0, 3)
+        with tempfile.TemporaryDirectory() as d:
+            path = os.path.join(d, "t.png")
+            bm.save_png(path)
+            with Image.open(path) as img:
+                img.load()
+                self.assertEqual(img.mode, "RGBA")
+                self.assertEqual(img.getchannel("A").getextrema(), (255, 255))
+            self.assertEqual([bool(v) for v in Bitmap.from_png(path).data], [bool(v) for v in bm.data])
+
     def test_padded(self):
         bm = Bitmap(10, 3)
         bm.set(9, 2)

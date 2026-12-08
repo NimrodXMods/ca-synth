@@ -16,6 +16,11 @@ unless prefixed `ca-synth:`. Coordinates are (x, y), y grows downward.
 - **Simulator view**: `gen_fg_code` marks a pixel as foreground iff `alpha != 0` (pixel_graph.c:335).
 - Image is padded to a multiple of 8 on load with blank pixels (paint.c:584-586, img.c:1230-1247;
   also player.c:283). Max editor size 8192 (`max_img_size = 8*1024`, paint.c:556).
+- **PNG must be RGBA.** The desktop load path (`paint_load_image`, paint.c:580 -> `image_decode_layers_const`,
+  img.c:1317) reads `img.data` as 4-byte RGBA without converting, so a 3-channel RGB PNG loads as noise; only the web
+  player converts (player.c:276). Always write RGBA with alpha 255 (see BUGS.md). CA pads a single-layer image to a
+  multiple of 8 (paint.c:584) and its render texture is at least 32x32 (win_main.c:511); no minimum image size
+  such as 64x64 was found in the source.
 - Plain PNG = 1 layer. Multi-layer images carry magic in the alpha of pixels 0..4 of row 0:
   `255 - a` = 7, 11, 17 (img.c:14-16), version 1, layer count n (img.c:1216-1222, 1321-1340).
   The n layers have equal size and are stacked vertically (layer l = rows l*h/n .. (l+1)*h/n - 1);

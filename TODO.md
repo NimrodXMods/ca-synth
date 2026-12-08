@@ -18,7 +18,7 @@
 
 ## v1 manual acceptance (CA Steam beta v1.1)
 Load each `out/<level>.png` on its level in CA and record pass/fail.
-- [ ] halfadder: pending (first PNG sent 2026-12-07)
+- [x] halfadder: PASS (user, 2026-12-07; loaded as noise — RGB PNG, fixed by RGBA output, see BUGS.md)
 - [ ] fulladder: pending
 - [ ] adder4bit: pending
 - [ ] decoder1: pending

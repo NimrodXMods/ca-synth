@@ -58,6 +58,7 @@ also has `CA_BUF` at area 100 (never chosen). Outputs wired straight to inputs a
 
 ## Decisions
 
+- Output PNGs must be RGBA (alpha 255): CA's desktop loader misreads RGB PNGs (BUGS.md).
 - CA IO pins: both input and output pins sit at the upper left of the image, outputs below the inputs; the sim
   doesn't currently let you choose pin placement.
 - Treat the `RIGHT` port side as not working; place every port on the left edge (x=0) until proven otherwise.
