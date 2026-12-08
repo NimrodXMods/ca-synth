@@ -22,8 +22,8 @@ https://steamcommunity.com/sharedfiles/filedetails/?id=3737071077,
 https://steamcommunity.com/app/3139580/workshop/.
 
 **Status: v1 flow works** (`casynth` package; the pre-redesign experiment `ca_place_route.py` was removed in v1).
-halfadder is accepted in CA; the other 9 kernel levels (fulladder, adder4bit, decoder1, decoder2, decoder_2bit,
-sevenseg, shift1, shift2, barrel1) await manual acceptance, see `TODO.md`. Background in `docs/research/`:
+no kernel level is accepted in CA on the current tiles yet (halfadder and adder4bit passed on the pre-redesign tiles; all 10
+await a re-test), see `TODO.md` for level, commit and result. Background in `docs/research/`:
 - `ca-rules.md` - wire/crossing/NAND/IO-pin/sim rules, and the bugs found in the old `ca_place_route.py`.
 - `cell-library.md` - cell-type decision (NAND2 base + small macro library + sequential tiles).
 - `pnr-algorithms.md` - placement/routing survey. Reference PnR code is shallow-cloned at `R:\gitrepos\pnr-refs\`.
@@ -36,7 +36,7 @@ Open work is in `TODO.md`; upstream tool bugs in `BUGS.md`.
 `python -m casynth build|check` (`casynth/__main__.py`, the only module importing several components). Stages:
 `portspec` (level `.lua` / `--ports` -> ports + pin pixels) -> `synth` (yosys + ABC with `ca_cells.genlib`, or
 `ca_nand.genlib` for `--nand-only`; reads `write_json`) -> `cells` (tiles in `cells/*.tile`) -> `place` (logic-depth
-initial placement + simulated annealing) -> `route` (2-px lattice, A*, PathFinder with crossings as vias,
+initial placement + simulated annealing) -> `route` (2-px lattice, A*, PathFinder with crossings,
 inputs-north/outputs-south bias; widen + refine on failure) -> `render` (RGBA PNG) -> `checker` (extract + DRC +
 vector evaluation). `common/` holds shared types. Examples are in `examples/*.v` (the 10 v1 levels, top module `top`);
 `tests/fixtures/netlists/` has pre-synthesized JSON so tests don't need yosys.

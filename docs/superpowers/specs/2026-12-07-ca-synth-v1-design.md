@@ -1,6 +1,6 @@
 # ca-synth v1 design: combinational Verilog → Circuit Artist PNG
 
-Status: awaiting user approval · 2026-12-07
+Status: Approved (the user, 2026-12-07); implemented on branch v1-flow
 
 Background research (read these; this doc does not repeat them):
 - `docs/research/ca-rules.md` — CA pixel, crossing, NAND, IO-pin and sim rules with source citations.
@@ -185,6 +185,7 @@ cells/         tile source files (data, not code)
 - Simulated annealing, adaptive schedule as in VPR / nextpnr `placer1`. Moves: displace within range limit, swap,
   change orientation. Cost = HPWL + w_c·congestion overflow (RUDY) + w_x·crossing estimate. Weights tunable.
 - After SA, widen gutters where estimated routing demand exceeds supply; short low-temperature refine.
+- v1 as built widens gutters only after a routing failure (widen-and-retry), not proactively after annealing (plan Task 13 / implementation choice).
 - Deterministic given a seed (`--seed`, default fixed) so failures reproduce.
 
 ### 6.8 Routing (`route`)

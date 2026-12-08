@@ -26,7 +26,7 @@ from running.
 
 v1 works end to end: Verilog in, a Circuit Artist PNG out, checked by a built-in pixel-level checker. Targets the
 single-layer kernel levels (halfadder, fulladder, adder4bit, decoder1, decoder2, decoder_2bit, sevenseg, shift1,
-shift2, barrel1). halfadder is confirmed passing inside CA; the rest await manual acceptance (see `TODO.md`).
+shift2, barrel1). No level is accepted in CA on the current tiles yet (halfadder and adder4bit passed on the earlier tiles); all 10 await a re-test, see `TODO.md` for level, commit and result.
 Sequential logic and multi-layer images are not supported yet.
 
 ## Circuit Artist code
@@ -76,7 +76,7 @@ Tests: `python -m unittest discover -s tests -t . -v` (tests needing yosys or th
 2. `synth` - yosys with a CA-cell genlib (`ca_cells.genlib`, or `ca_nand.genlib` with `--nand-only`) via ABC.
 3. `cells` - one hand-drawn tile per cell type in `cells/*.tile`.
 4. `place` - logic-depth initial placement, then simulated annealing.
-5. `route` - 2-px lattice, A* plus PathFinder negotiated congestion, crossings as costed vias; inputs enter from the
+5. `route` - 2-px lattice, A* plus PathFinder negotiated congestion, crossings; inputs enter from the
    north, outputs leave to the south. On failure the grid is widened and placement refined.
 6. `render` - RGBA PNG (CA misreads RGB PNGs, see `BUGS.md`).
 7. `checker` - extracts nets/crossings/NANDs from the PNG per CA's rules, runs DRC, and evaluates the circuit

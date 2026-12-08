@@ -8,7 +8,7 @@
       "args": ["-m", "unittest", "discover", "-s", "tests", "-t", ".", "-v"],
       "options": {
         "env": {
-          "CASYNTH_YOSYS": "R:/oss-cad-suite/bin/yosys.exe"
+          "CASYNTH_YOSYS": "${env:CASYNTH_YOSYS}"
         },
         "cwd": "${workspaceFolder}"
       },
@@ -34,7 +34,7 @@
       ],
       "options": {
         "env": {
-          "CASYNTH_YOSYS": "R:/oss-cad-suite/bin/yosys.exe"
+          "CASYNTH_YOSYS": "${env:CASYNTH_YOSYS}"
         },
         "cwd": "${workspaceFolder}"
       },

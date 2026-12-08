@@ -8,7 +8,7 @@
 - [x] Cell library: `ca_cells.genlib` + per-cell tiles in `cells/*.tile`, verified with the checker. TIE cells added.
       DLATCH/DFF/DFFR are still open (Later).
 - [x] New yosys flow (`casynth/synth`) reading `write_json` output.
-- [x] Router: 2-px lattice A* -> PathFinder -> crossings as costed vias -> annealing placement -> widen on failure.
+- [x] Router: 2-px lattice A* -> PathFinder -> crossings (costed) -> annealing placement -> widen on failure.
 - [x] IO routing: inputs fan in along the north, outputs leave along the south.
 - [ ] Placer sites are square, max(w,h) of the used tiles (`place/initial.py:_site_size`), so the 9-high
       XOR/XNOR/OR/NOR tiles (Task 14b) waste site area; halfadder grew 40x64 -> 48x72. Use rectangular sites
@@ -16,10 +16,13 @@
 - [ ] Timing: check net delay vs CA's 6000-tick limit; reset for sequential tiles (sim starts at X).
 
 ## v1 manual acceptance (CA Steam beta v1.1)
-Load each `out/<level>.png` on its level in CA and record pass/fail.
-- [x] halfadder: PASS (user, 2026-12-07; loaded as noise — RGB PNG, fixed by RGBA output, see BUGS.md)
+Load each `out/<level>.png` on its level in CA and record level, commit and result (spec section 7).
+Earlier passes were on the pre-redesign tiles; the tiles were redrawn in a690ef9 (Task 14b), so every level,
+including halfadder and adder4bit, needs a re-test on the current tiles.
+- [ ] halfadder: re-test pending. Past: PASS on the build from 036b420 (RGB, loaded as noise but passed; the user,
+      2026-12-07); the RGBA rebuild from 3ce8ed6 loaded correctly (the user, 2026-12-07). Pre-redesign tiles.
+- [ ] adder4bit: re-test pending. Past: PASS on the build from 3ce8ed6 (the user, 2026-12-07). Pre-redesign tiles.
 - [ ] fulladder: pending
-- [ ] adder4bit: pending
 - [ ] decoder1: pending
 - [ ] decoder2: pending
 - [ ] decoder_2bit: pending
