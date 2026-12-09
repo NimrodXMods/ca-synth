@@ -140,6 +140,17 @@ def _parser() -> argparse.ArgumentParser:
     return ap
 
 
+def _cleanup_reporter(verbose: bool):
+    """With -v, one line per successful router clean-up; None (nothing reported) otherwise."""
+    if not verbose:
+        return None
+
+    def report(rnd: int, ok: bool, reroutes: int, seconds: float) -> None:
+        if ok:
+            say(f"route: clean-up at round {rnd} fixed it in {reroutes} reroute(s), {seconds:.2f} s")
+    return report
+
+
 def build(args) -> int:
     if Path(args.out).suffix.lower() != ".png":
         raise CliError(f"output file {args.out} must have a .png extension")
@@ -189,7 +200,7 @@ def build(args) -> int:
         lat = build_lattice(pl, tiles, nl, spec)
         t0 = time.monotonic()
         try:
-            routes = route_all(lat, RouteParams())
+            routes = route_all(lat, RouteParams(), on_cleanup=_cleanup_reporter(args.verbose))
             break
         except RoutingFailed as e:
             failure = e

@@ -94,8 +94,8 @@ class RouteAllTest(unittest.TestCase):
 
     def test_three_nets_share_corridor_without_overuse(self):
         lat = corridor_lattice()
-        with self.assertRaises(RoutingFailed):  # the first pass alone overuses the middle gap
-            route_all(lat, RouteParams(max_iters=1))
+        with self.assertRaises(RoutingFailed):  # the first pass alone overuses the middle gap (negotiation only)
+            route_all(lat, RouteParams(max_iters=1, cleanup_after=None))
         routes = route_all(lat, RouteParams())
         self.assertLegal(lat, routes)
         gap_rows = sorted(j for net in routes for (a, b) in routes[net].edges

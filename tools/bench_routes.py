@@ -64,7 +64,7 @@ def stall_level(label: str, name: str) -> list[dict]:
     attempts: list[dict] = []
     real = cli_main.route_all
 
-    def wrapped(lat, params, on_round=None):
+    def wrapped(lat, params, on_round=None, **kw):
         rec = {"converged": False, "rounds": 0, "max_stall": 0}
         state = {"best": None, "best_round": 0}
         attempts.append(rec)
@@ -75,7 +75,7 @@ def stall_level(label: str, name: str) -> list[dict]:
             rec["rounds"] = r + 1
             rec["max_stall"] = max(rec["max_stall"], r - state["best_round"])
 
-        routes = real(lat, params, on_round=hook)
+        routes = real(lat, params, on_round=hook, **kw)
         rec["converged"] = True
         return routes
 
