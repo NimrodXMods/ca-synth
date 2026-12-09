@@ -6,6 +6,7 @@ factor (growing every iteration) and the history cost (growing on resources that
 apart until nothing is overused.
 """
 
+from collections.abc import Callable
 from dataclasses import dataclass
 
 from casynth.common.layout import Node, RoutedNet
@@ -25,6 +26,11 @@ class RouteParams:
     cross_cost: float = 8.0  # added for crossing a net that holds the other resource of a node
     bbox_margin: int = 4  # search box = terminals' bounding box grown by this, per net
     band_bias: float = 0.5  # north-in / south-out preference, see _band_factor
+    # End an attempt after this many rounds without a new best score; None = never (opt-in; the user chose this
+    # default, 2026-12-08). Measured stalls: adder4bit stalls 40 rounds at score 2 and then converges; registerfile
+    # max 6; npu1 attempt 1 max 16 and fails; so no patience below 41 is safe. The stop rule is the trigger for a
+    # clean-up pass in a later task.
+    patience: int | None = None
 
 
 class RoutingFailed(Exception):
@@ -33,18 +39,22 @@ class RoutingFailed(Exception):
         super().__init__(f"routing did not converge; {len(self.overused)} overused node(s): {self.overused[:10]}")
 
 
-def route_all(lat: Lattice, params: RouteParams) -> dict[int, RoutedNet]:
+def route_all(lat: Lattice, params: RouteParams,
+              on_round: Callable[[int, int], None] | None = None) -> dict[int, RoutedNet]:
     """Route every net of `lat.terminals`.
 
+    `on_round(round_index, score)` is called after every round; score = overused (node, resource) keys + unrouted nets.
+
     Raises RoutingFailed if, after params.max_iters iterations, a resource is still overused or a net still has no
-    route (its terminals are then reported as overused nodes).
+    route, or earlier if params.patience rounds pass without the score reaching a new best (its terminals are then
+    reported as overused nodes).
     """
-    return _Negotiation(lat, params).run()
+    return _Negotiation(lat, params, on_round).run()
 
 
 class _Negotiation:
-    def __init__(self, lat: Lattice, params: RouteParams):
-        self.lat, self.p = lat, params
+    def __init__(self, lat: Lattice, params: RouteParams, on_round: Callable[[int, int], None] | None = None):
+        self.lat, self.p, self.on_round = lat, params, on_round
         self.nets = sorted(lat.terminals)
         self.terms = {net: list(dict.fromkeys(lat.terminals[net])) for net in self.nets}
         self.occ: dict[tuple[Node, str], int] = {}  # (node, resource) -> number of nets holding it
@@ -57,11 +67,19 @@ class _Negotiation:
     def run(self) -> dict[int, RoutedNet]:
         todo = unrouted = self.nets
         overused: list[tuple[Node, str]] = []
-        for _ in range(self.p.max_iters):
+        best, best_round = None, 0
+        for r in range(self.p.max_iters):
             unrouted = [net for net in todo if not self._reroute(net)]
             overused = sorted(k for k, n in self.occ.items() if n > 1)
             if not overused and not unrouted:
                 return {net: RoutedNet(net, self.edges[net]) for net in self.nets}
+            score = len(overused) + len(unrouted)
+            if self.on_round:
+                self.on_round(r, score)
+            if best is None or score < best:
+                best, best_round = score, r
+            elif self.p.patience is not None and r - best_round >= self.p.patience:
+                break
             over_set = set(overused)
             todo = sorted(set(unrouted) | {net for net, use in self.used.items()
                                            if any((n, r) in over_set for n, res in use.items() for r in res)})

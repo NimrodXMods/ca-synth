@@ -1,19 +1,22 @@
 """Build the 19 kernel levels and record result hashes and wall times, or compare two recordings.
 
   python tools/bench_routes.py run --label L [--levels a,b] [--jobs N]   -> out/bench/L.json
+  python tools/bench_routes.py run --label L --stalls [--jobs N]          -> per-attempt PathFinder stall table
   python tools/bench_routes.py compare A B                                (exit 1 if any PNG hash differs)
 
 Builds run `python -m casynth build` from fixture netlists with CASYNTH_CA_CLI removed (no game). Exit 0 or 3 is success.
 """
 
 import argparse
+import contextlib
 import hashlib
+import io
 import json
 import os
 import subprocess
 import sys
 import time
-from concurrent.futures import ThreadPoolExecutor
+from concurrent.futures import ProcessPoolExecutor, ThreadPoolExecutor
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -26,19 +29,67 @@ ALL_LEVELS = LEVELS + V2_LEVELS
 BENCH = ROOT / "out" / "bench"
 
 
-def build_level(label: str, name: str) -> dict:
+def _build_cmd(label: str, name: str) -> list[str]:
     png = BENCH / label / (name + ".png")
     png.parent.mkdir(parents=True, exist_ok=True)
     png.unlink(missing_ok=True)
+    return ["build", f"examples/{name}.v", "--netlist", str(FIX / (name + ".json")),
+            "--level", os.path.join(KERNELS, name + ".lua"), "-o", str(png), "-v"]
+
+
+def build_level(label: str, name: str) -> dict:
+    png = BENCH / label / (name + ".png")
     env = {k: v for k, v in os.environ.items() if k != "CASYNTH_CA_CLI"}
-    cmd = [sys.executable, "-m", "casynth", "build", f"examples/{name}.v", "--netlist", str(FIX / (name + ".json")),
-           "--level", os.path.join(KERNELS, name + ".lua"), "-o", str(png), "-v"]
+    cmd = [sys.executable, "-m", "casynth"] + _build_cmd(label, name)
     t0 = time.monotonic()
     p = subprocess.run(cmd, cwd=ROOT, env=env, capture_output=True, text=True, encoding="utf-8", errors="replace")
     wall = time.monotonic() - t0
     sha = hashlib.sha256(png.read_bytes()).hexdigest() if png.is_file() else ""
     lines = [ln for ln in p.stdout.splitlines() if ln.startswith("route:")]
-    return {"sha256": sha, "exit": p.returncode, "wall_s": round(wall, 2), "route_lines": lines}
+    layout = [ln for ln in p.stdout.splitlines() if ln.startswith(("canvas:", "nets:"))]
+    return {"sha256": sha, "exit": p.returncode, "wall_s": round(wall, 2), "route_lines": lines,
+            "layout_lines": layout}
+
+
+def stall_level(label: str, name: str) -> list[dict]:
+    """Build one level in this process; per routing attempt: converged?, rounds run, longest stall.
+
+    A stall is the number of rounds since the last new best score. The converging round is not reported by
+    on_round, so the longest stall is taken over the rounds that did not converge: patience must exceed it.
+    """
+    import casynth.__main__ as cli_main
+    from casynth.route.pathfinder import RoutingFailed
+
+    attempts: list[dict] = []
+    real = cli_main.route_all
+
+    def wrapped(lat, params, on_round=None):
+        rec = {"converged": False, "rounds": 0, "max_stall": 0}
+        state = {"best": None, "best_round": 0}
+        attempts.append(rec)
+
+        def hook(r, score):
+            if state["best"] is None or score < state["best"]:
+                state["best"], state["best_round"] = score, r
+            rec["rounds"] = r + 1
+            rec["max_stall"] = max(rec["max_stall"], r - state["best_round"])
+
+        try:
+            routes = real(lat, params, on_round=hook)
+        except RoutingFailed:
+            raise
+        rec["converged"] = True
+        return routes
+
+    cli_main.route_all = wrapped
+    try:
+        with contextlib.redirect_stdout(io.StringIO()):
+            code = cli_main.main(_build_cmd(label, name))
+    finally:
+        cli_main.route_all = real
+    for rec in attempts:
+        rec["exit"] = code
+    return attempts
 
 
 def run(args) -> int:
@@ -47,6 +98,8 @@ def run(args) -> int:
     if unknown:
         print("error: unknown level(s): " + ", ".join(unknown))
         return 1
+    if args.stalls:
+        return run_stalls(args, levels)
     results = {}
     with ThreadPoolExecutor(max_workers=max(1, args.jobs)) as ex:
         futs = {n: ex.submit(build_level, args.label, n) for n in levels}
@@ -61,6 +114,27 @@ def run(args) -> int:
     if bad:
         print("FAILED (exit not 0 or 3): " + ", ".join(f"{n}={results[n]['exit']}" for n in bad))
         return 1
+    return 0
+
+
+def run_stalls(args, levels) -> int:
+    """In-process builds (one process per level, --jobs at a time); prints and stores the stall table."""
+    results = {}
+    with ProcessPoolExecutor(max_workers=max(1, args.jobs)) as ex:
+        futs = {n: ex.submit(stall_level, args.label, n) for n in levels}
+        for n in levels:
+            results[n] = futs[n].result()
+    print(f"{'level':24s} {'attempt':>7s} {'converged':>9s} {'rounds':>6s} {'max_stall':>9s}")
+    for n in levels:
+        for i, rec in enumerate(results[n], 1):
+            print(f"{n:24s} {i:7d} {str(rec['converged']):>9s} {rec['rounds']:6d} {rec['max_stall']:9d}")
+    BENCH.mkdir(parents=True, exist_ok=True)
+    out = BENCH / (args.label + ".json")
+    out.write_text(json.dumps(results, indent=1), encoding="utf-8")
+    print(f"wrote {out}")
+    conv = [rec["max_stall"] for recs in results.values() for rec in recs if rec["converged"]]
+    if conv:
+        print(f"max stall over converging attempts: {max(conv)}")
     return 0
 
 
@@ -87,6 +161,8 @@ def main(argv=None) -> int:
     r.add_argument("--label", required=True)
     r.add_argument("--levels", help="comma-separated subset (default: all 19)")
     r.add_argument("--jobs", type=int, default=1)
+    r.add_argument("--stalls", action="store_true",
+                   help="build in-process and report per routing attempt: converged, rounds, longest stall")
     c = sub.add_parser("compare")
     c.add_argument("a")
     c.add_argument("b")

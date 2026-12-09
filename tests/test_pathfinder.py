@@ -173,5 +173,41 @@ class RouteAllTest(unittest.TestCase):
         self.assertEqual({n: r.edges for n, r in a.items()}, {n: r.edges for n, r in b.items()})
 
 
+    def _impossible_lattice(self):
+        wall = {(3, j) for j in range(5) if j != 2}
+        return GridLattice(7, 5, {1: [(0, 1), (6, 1)], 2: [(0, 3), (6, 3)]}, blocked=wall)
+
+    def test_patience_stops_a_stuck_attempt(self):
+        rounds = []
+        with self.assertRaises(RoutingFailed):
+            route_all(self._impossible_lattice(), RouteParams(patience=3, max_iters=60),
+                      on_round=lambda r, score: rounds.append((r, score)))
+        best_round = min(range(len(rounds)), key=lambda i: (rounds[i][1], i))
+        self.assertLess(rounds[-1][0], 59)
+        self.assertEqual(rounds[-1][0], best_round + 3)
+
+    def test_patience_none_runs_all_rounds(self):
+        rounds = []
+        with self.assertRaises(RoutingFailed):
+            route_all(self._impossible_lattice(), RouteParams(patience=None, max_iters=12),
+                      on_round=lambda r, score: rounds.append(r))
+        self.assertEqual(rounds, list(range(12)))
+
+    def test_patience_counts_unrouted_nets(self):
+        wall = {(3, j) for j in range(5)}
+        lat = GridLattice(7, 5, {1: [(0, 2), (6, 2)]}, blocked=wall)
+        scores = []
+        with self.assertRaises(RoutingFailed):
+            route_all(lat, RouteParams(patience=2, max_iters=10), on_round=lambda r, score: scores.append(score))
+        self.assertTrue(scores)
+        self.assertTrue(all(s >= 1 for s in scores))
+        self.assertLess(len(scores), 10)
+
+    def test_patience_does_not_change_a_converging_route(self):
+        a = route_all(corridor_lattice(), RouteParams(patience=3))
+        b = route_all(corridor_lattice(), RouteParams(patience=None))
+        self.assertEqual({n: r.edges for n, r in a.items()}, {n: r.edges for n, r in b.items()})
+
+
 if __name__ == "__main__":
     unittest.main()
