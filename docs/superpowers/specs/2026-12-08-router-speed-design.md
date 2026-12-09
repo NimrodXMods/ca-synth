@@ -62,7 +62,9 @@ Profile driver and logs: scratchpad only (not committed); the builder re-measure
   resources + unrouted nets) and raises `RoutingFailed` when `patience` rounds pass without a new best.
   `max_iters` (60) stays as the hard cap.
 - **What it reports:** the overused nodes of the last round, as today.
-- **npu1 example:** the best is 3 at round 29, so patience 10 stops at round 39 instead of 59, and patience 15 at 44.
+- **npu1 example:** the best is 7 at round 18 and nothing beats it until round 29, so patience 10 stops after round
+  28 instead of 59. Patience 15 reaches the new best of 3 at round 29 and stops after round 44. (An earlier draft said
+  39 for patience 10; corrected 2026-12-08.)
 - **Choosing the default (builder):** for every level that converges, log the longest run of rounds without a new
   best that came before convergence. Set the default above the largest of these with a margin, so every level that
   converges today still converges in the same round with the same layout.

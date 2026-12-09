@@ -217,63 +217,59 @@ result, and by ending a stuck PathFinder attempt early.
 
   End the commit message with `(Commit Message by Claude)`.
 
-### Task 3: Negotiated cost read from flat arrays (result-identical)
+### Task 3: Memoised cost per `route_net` call (result-identical)
 
-Skip this task if Task 2 plus Task 4's projected saving already brings `npu1` to 60 s or less. Projected saving:
-npu1's attempt-1 rounds after the patience stop, at Task 2 speed. Record the decision in the report.
+Ruling (controller, 2026-12-08, after Task 2 measured npu1 at 112.6 s): Task 3 is needed. The first approach is a
+per-call cost memo, not inline `CostArrays`.
+- The cost of a (node, resource) pair is constant for the whole of one `route_net` call: `_reroute` updates `occ`
+  only after `route_net` returns. A memo therefore returns the same floats by construction.
+- It keeps the callable API and one search path, and shares lookups across the first pass, `remaining_cost`, the
+  fallback and every Steiner step of the net.
+- Escalate to inline arrays (the former `CostArrays` design) only if npu1 stays above about 82 s with the memo.
+  Report the number first.
 
 **Files:**
-- Modify: `casynth/route/pathfinder.py`, `casynth/route/astar.py`
+- Modify: `casynth/route/astar.py` (and `casynth/route/pathfinder.py` only if needed)
 - Test: `tests/test_route_reference.py`, `tests/test_astar.py`
 
 **Interfaces:**
-- Produces: `route_net` also accepts `cost` as an `astar.CostArrays` instance, alongside a callable. With
-  `CostArrays`, the search computes the charge inline from:
-  - `hist_h`, `hist_v`, `occ_h`, `occ_v: list` (by k)
-  - `pres_fac: float`
-  - `cross_cost: float`
-  - `band_factor: tuple[float, float, float]` (by band code)
+- Consumes: `Lattice.flags()`, `LatticeFlags`, the integer-indexed search from Task 2.
+- Produces: `route_net(lat, net, cost, bbox, bend_cost)` keeps its signature and semantics.
+  - Internally, every `cost(node, resource)` lookup goes through a lazy memo indexed by (k, resource code), for
+    example three flat lists filled with a sentinel. The memo is created per `route_net` call and discarded after it.
+  - The docstring states that `cost` must be pure (same value for the same arguments) for the duration of one call.
+    Check that no callable in `tests/test_astar.py` or `tests/test_pathfinder.py` violates this.
 
-  The formula and multiplication order are exactly `_cost_fn`'s:
-  1. `c = 1.0`.
-  2. For each resource letter in order, `c *= hist * (1.0 + pres_fac * occ)`.
-  3. Single-letter: `+ cross_cost` if the other resource's occ > 0.
-  4. `* band_factor`.
+- [ ] **Step 1: Write the failing tests**
+  - **`test_cost_asked_at_most_once_per_call`:** a counting cost callable over `fixture_lattice("adder4bit")`, for
+    several nets. Each (node, resource) pair is asked at most once per `route_net` call.
+  - **`test_matches_reference_on_many_routed_cases`:** random `GridLattice` cases until at least 1000 are routed by
+    `astar_ref.route_net`.
+    - Sparser inputs: costs from {0.25, 1, 2, 3}, so some cases are not admissible; at most 10% of nodes blocked.
+    - Full, past-the-border and clipped bboxes.
+    - Assert that edge sets are equal, or that both are None.
+    - This also addresses the Task 2 review's Minor 1: the old random test returned None in 119 of 200 cases.
 
-  `astar` owns `CostArrays`, so pathfinder imports from astar, as it does today.
-- Produces: `_Negotiation` keeps `occ`/`hist` as flat lists per resource, updated in `_reroute`. `RoutingFailed`'s
-  payload is unchanged.
-- The callable form remains for `test_astar`. If keeping two search code paths gets heavy, the callable may instead
-  be adapted into a `CostArrays` by tabulating every node in the bbox. That's the implementer's choice; note it in the
-  report.
-
-- [ ] **Step 1: Write the failing test**
-
-  `test_cost_arrays_match_cost_fn`:
-  - Use random hist/occ/pres_fac and both band kinds on `fixture_lattice("adder4bit")`.
-  - For every node and every resource in ("h", "v", "hv"), the inline charge helper `astar._charge(ca, k, res_code)`
-    equals the old `_cost_fn(net)(node, resource)` from `pathfinder_ref`, compared with `==`, not approximately.
-
-- [ ] **Step 2: Run it**
+- [ ] **Step 2: Run them**
 
   Run: `python -m unittest tests.test_route_reference -v`
 
-  Expected: FAIL (`CostArrays`/`_charge` undefined).
+  Expected: the at-most-once test FAILS, because today's search asks for the same pair repeatedly; the
+  many-cases test passes.
 
-- [ ] **Step 3: Implement it.** `pathfinder` builds `CostArrays` per reroute without copying the arrays: share the
-  lists and pass `pres_fac` by value.
+- [ ] **Step 3: Implement the memo in `astar.py`.**
 
-- [ ] **Step 4: Run everything**
+- [ ] **Step 4: Run everything, compare hashes, time npu1**
 
   Run: `python -m unittest discover -s tests -t . -v`, then
-  `python tools/bench_routes.py run --label t3 --jobs 4 && python tools/bench_routes.py compare base t3`
+  `python tools/bench_routes.py run --label t3 --jobs 4 && python tools/bench_routes.py compare base t3`, then
+  `python tools/bench_routes.py run --label t3-t --levels npu1`
 
-  Expected: all tests pass; 19 × `same`.
+  Expected: all tests pass, 19 × `same`; report npu1's wall time.
 
 - [ ] **Step 5: Commit**
 
-  Message: "route: negotiated cost from flat arrays, inlined in the search (identical results)". End it with
-  `(Commit Message by Claude)`.
+  Message: "route: memoise cost per route_net call (identical results)". End it with `(Commit Message by Claude)`.
 
 ### Task 4: Fail fast (patience)
 
@@ -293,7 +289,9 @@ npu1's attempt-1 rounds after the patience stop, at Task 2 speed. Record the dec
   - After round r, if `score < best` then `best, best_round = score, r`.
   - Else if `params.patience is not None and r - best_round >= params.patience`, raise `RoutingFailed` with the same
     payload as the max_iters exit.
-  - npu1 check: best 3 at round 29 with patience 10 stops after round 39.
+  - npu1 check (base `instr.log`): attempt 1 scores 7 at round 18, and rounds 19-28 never go below 7, so patience
+    10 stops after round 28 and patience 8 after round 26. Patience 15 reaches the new best of 3 at round 29 and
+    stops after round 44.
 
 - [ ] **Step 1: Write the failing tests** in `tests/test_pathfinder.py`
 
@@ -329,6 +327,11 @@ npu1's attempt-1 rounds after the patience stop, at Task 2 speed. Record the dec
   Run: `python tools/bench_routes.py run --label stalls --stalls --jobs 4`
 
   Expected: a table of `level, attempt, converged, rounds, max_stall`.
+
+  Also make `run` keep the build's `canvas:` and `nets:` lines in the JSON (field `layout_lines`). Task 4's report
+  then gives npu1's canvas size, crossing count and number of widenings against the base: 152x336 px, 228
+  crossings, 1 widening. With an earlier stop, widening sees more overused nodes and may grow the canvas more. That
+  is a trade-off for the user, so report it; don't tune it away.
 
 - [ ] **Step 5: Set the default**
 
