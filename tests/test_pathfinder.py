@@ -203,6 +203,11 @@ class RouteAllTest(unittest.TestCase):
         self.assertTrue(all(s >= 1 for s in scores))
         self.assertLess(len(scores), 10)
 
+    def test_on_round_reports_the_converging_round(self):
+        scores = []
+        route_all(corridor_lattice(), RouteParams(), on_round=lambda r, score: scores.append((r, score)))
+        self.assertEqual(scores, [(0, 5), (1, 8), (2, 7), (3, 0)])
+
     def test_patience_does_not_change_a_converging_route(self):
         a = route_all(corridor_lattice(), RouteParams(patience=3))
         b = route_all(corridor_lattice(), RouteParams(patience=None))

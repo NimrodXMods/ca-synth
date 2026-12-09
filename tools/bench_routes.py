@@ -54,8 +54,9 @@ def build_level(label: str, name: str) -> dict:
 def stall_level(label: str, name: str) -> list[dict]:
     """Build one level in this process; per routing attempt: converged?, rounds run, longest stall.
 
-    A stall is the number of rounds since the last new best score. The converging round is not reported by
-    on_round, so the longest stall is taken over the rounds that did not converge: patience must exceed it.
+    A stall is the number of rounds since the last new best score. The converging round (score 0, a new best,
+    stall 0) is reported too, so `rounds` counts it and the longest stall is that before convergence: patience
+    must exceed it.
     """
     import casynth.__main__ as cli_main
     from casynth.route.pathfinder import RoutingFailed

@@ -71,11 +71,11 @@ class _Negotiation:
         for r in range(self.p.max_iters):
             unrouted = [net for net in todo if not self._reroute(net)]
             overused = sorted(k for k, n in self.occ.items() if n > 1)
-            if not overused and not unrouted:
-                return {net: RoutedNet(net, self.edges[net]) for net in self.nets}
             score = len(overused) + len(unrouted)
             if self.on_round:
                 self.on_round(r, score)
+            if not overused and not unrouted:
+                return {net: RoutedNet(net, self.edges[net]) for net in self.nets}
             if best is None or score < best:
                 best, best_round = score, r
             elif self.p.patience is not None and r - best_round >= self.p.patience:
