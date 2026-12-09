@@ -36,8 +36,19 @@ class BenchTest(unittest.TestCase):
         text, regress = bench.report(a, b, "A", "B")
         self.assertIn("**Verdict**", text)
         self.assertIn("canvas", text)
-        self.assertEqual(regress, ["l1@1"])  # more crossings; l2 improved on both
+        self.assertEqual(regress, ["l1"])  # more crossings; l2 improved on both
         self.assertIn("time: FAIL", text)  # l2 13 vs 10 is +30%
+
+    def test_report_compares_level_medians_not_seed_pairs(self):
+        # Seeds are not paired across tile sets (different placements), so a level regresses only when its
+        # median over the seeds is worse; here every seed pair differs but the medians are equal.
+        a = {"l@1": rec(100, 5), "l@2": rec(120, 9), "l@3": rec(110, 7)}
+        b = {"l@1": rec(120, 9), "l@2": rec(100, 5), "l@3": rec(110, 7)}
+        text, regress = bench.report(a, b, "A", "B")
+        self.assertEqual(regress, [])
+        self.assertIn("| l | 3 | 110 | 110 |", text)  # level, seeds, median canvas A, B
+        b["l@3"] = rec(130, 7)
+        self.assertEqual(bench.report(a, b, "A", "B")[1], ["l"])  # median canvas 110 -> 120
 
 
 if __name__ == "__main__":

@@ -123,3 +123,36 @@ seed 2 193792/777 | 193792/773 | 179584/581; seed 3 198464/732 | 198464/732 | 19
 - none
 
 **Verdict** vs cp1: canvas: PASS (582400 -> 554688); crossings: PASS (2173 -> 2058); time: PASS (0 level(s) over +20%)
+
+## Re-check over 12 seeds (2026-12-09)
+
+The per-seed regressions above are not real. A change to tiles (or placement) sends the annealer down a different
+path, so `level@seed` in two recordings are unrelated placements: registerfile@1 is 120x248 on the old tiles and
+136x264 on the new ones, and one tile set alone spans 24192-35904 px over the seeds. `report` now compares each
+level's median over its seeds instead.
+
+Seeds 1-12, nine levels (the regressed ones plus npu1), checkpoint-1's tiles (`old`) vs the redrawn tiles (`new`),
+both on this branch's router (`bench_routes.py report old new`):
+
+| level | canvas old | new | crossings old | new |
+|---|---:|---:|---:|---:|
+| registerfile | 31680 | 30208 | 111.5 | 94.5 |
+| dflipflop_with_enable | 4224 | 4224 | 4 | 4 |
+| dff_w_r | 5792 | 5760 | 6 | 4.5 |
+| combo_detector | 16768 | 15840 | 11.5 | 11 |
+| barrel1 | 9216 | 9280 | 42.5 | 39 |
+| register4 | 16128 | 15968 | 46.5 | 38.5 |
+| fulladder | 5120 | 4480 | 5 | 4.5 |
+| decoder_2bit | 4608 | 4608 | 10.5 | 9 |
+| npu1 | 48672 | 44768 | 356 | 316 |
+
+Totals: canvas -5.5%, crossings -10%, wire -7%. barrel1's canvas (+0.7%) is within noise: over 40 seeds it is
+9856 -> 8960 with crossings 45 -> 39, and putting back any single old tile does not move it consistently.
+checkpoint-1's router gives bit-identical results to this branch's router on the old tiles for 8 of the 9 levels
+(npu1 differs), so the gains come from the tiles.
+
+npu1@1's 228 -> 399 crossings is one end of a normal spread (new tiles, seeds 1-12: 239-399, median 316). At seed 1
+checkpoint-1 failed its first attempt and widened (canvas 51072); the new tiles route at the first attempt on a
+tighter canvas (44928). The clean-up never fires on the new tiles over these 12 seeds. A crossing-reducing polish
+pass (reroute each net alone after convergence) was measured at -5% to -28% crossings on npu1; it is not pursued,
+since crossings cost nothing in the game simulation (the user, 2026-12-09).

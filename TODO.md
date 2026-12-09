@@ -80,11 +80,9 @@ CA and record level, commit and result.
       Game: all 19 levels + cells pass (2026-12-09).
 - [ ] Feedthroughs (reserve routing gaps inside rows before routing, sized from a demand estimate; graywolf `feedest.c`
       idea) and pin-strip room (the north band where input nets leave the pin strip is `npu1`'s congestion). Deferred.
-- [ ] Routing regressions in the report (14 builds, canvas or crossings worse than checkpoint-1): notably npu1@1
-      crossings 228 -> 399; registerfile canvas up on seeds 1-2 (29760 -> 35904, 27776 -> 29952); combo_detector@3
-      crossings 8 -> 16 and +46% time hidden by the 0.5 s noise floor; dff_w_r and dflipflop_with_enable recur.
-- [ ] Follow-up idea: the clean-up commits the stalled negotiation's detour-heavy routes (npu1's stuck state already
-      had ~410 crossings). Options: an earlier clean-up, or a post-clean-up crossing polish.
+- [x] Routing regressions in the report: seed noise, not real (12-seed re-check 2026-12-09 in
+      `docs/reports/2026-12-routing-robustness.md`; `bench_routes.py report` now compares per-level medians). Crossings
+      cost nothing in the game simulation, so no crossing polish (the user, 2026-12-09).
 - [ ] Deferred until the v3 abutted pcell slices exist (larger cell counts, large cell size differences; the user,
       2026-12-08): analytic/quadratic placement (nextpnr `placer_heap` / SimPL) and an overlap-penalty placer
       (TimberWolf `twmc`); the router's centroid `bias_cost` can go with the layout-quality work.

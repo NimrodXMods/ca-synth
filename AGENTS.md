@@ -60,7 +60,7 @@ python -m casynth build examples/halfadder.v --level ..\circuit-artist\assets\de
 python -m casynth check out\halfadder.png (--level L | --ports "a:in:1,b:in:1,s:out:1") [--netlist J] [--ca] [--ca-root R]
 python -m unittest discover -s tests -t . -v
 python tools/bench_routes.py run --label L [--levels a,b] [--jobs N] [--stalls] [--seeds 1,2,3] [--repo PATH] [--cells DIR]   (-> out/bench/L.json: sha256, exit, wall_s per level; --seeds keys become `level@seed`, --repo builds in another worktree, e.g. a checkpoint)
-python tools/bench_routes.py report A B   (markdown per-level table, totals, regressions, verdict; see docs/reports/2026-12-routing-robustness.md)
+python tools/bench_routes.py report A B   (markdown totals plus per-level medians over the seeds, regressions, verdict; seeds are not paired across tile or placement changes, so compare medians over 10+ seeds, never seed by seed; see docs/reports/2026-12-routing-robustness.md)
 python tools/bench_routes.py compare A B   (same/DIFF per level, exit 1 on any DIFF; identical PNG hashes are the check for result-preserving router changes)
 python -m casynth check out\halfadder.png --level L --ca [--ca-root <CA>/assets/default_mod]   (real game via ca_cli; needs CASYNTH_CA_CLI)
 ```

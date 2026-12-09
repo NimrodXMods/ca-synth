@@ -17,6 +17,7 @@ import io
 import json
 import os
 import re
+import statistics
 import subprocess
 import sys
 import time
@@ -209,7 +210,11 @@ def totals(d: dict) -> dict:
 
 def report(a: dict, b: dict, la: str, lb: str, ta: dict | None = None, tb: dict | None = None):
     """Markdown comparison of two recordings. `ta`/`tb` optionally override wall_s for the time check
-    (e.g. --jobs 1 runs). Returns (text, keys regressing on canvas or crossings)."""
+    (e.g. --jobs 1 runs). Returns (text, levels regressing on canvas or crossings).
+
+    Builds are compared per level, by the median over the level's seeds (keys `<level>@<seed>`), never seed by
+    seed: a change to tiles or placement sends the annealer down a different path, so the same seed gives an
+    unrelated placement and per-seed pairs are noise (2026-12-09: 12-seed sweep, docs/reports)."""
     keys = [k for k in a if k in b]
     ta, tb = ta or {}, tb or {}
     def wall(d, over, k):
@@ -218,23 +223,32 @@ def report(a: dict, b: dict, la: str, lb: str, ta: dict | None = None, tb: dict 
     A, B = totals({k: a[k] for k in keys}), totals({k: b[k] for k in keys})
     for k in ("canvas_px", "crossings", "wire_px", "widenings", "wall_s"):
         out.append(f"| {k} | {A[k]:g} | {B[k]:g} |")
-    out += ["", f"| build | canvas {la} | {lb} | crossings {la} | {lb} | wire {la} | {lb} | widen {la} | {lb} "
-            f"| wall_s {la} | {lb} |", "|---|" + "---:|" * 10]
-    regress, slow = [], []
+    levels: dict[str, list[str]] = {}
     for k in keys:
-        x, y = a[k], b[k]
-        out.append(f"| {k} | {x['canvas_px']} | {y['canvas_px']} | {x['crossings']} | {y['crossings']} | "
-                   f"{x['wire_px']} | {y['wire_px']} | {x['widenings']} | {y['widenings']} | "
-                   f"{wall(a, ta, k):.1f} | {wall(b, tb, k):.1f} |")
+        levels.setdefault(k.split("@")[0], []).append(k)
+    out += ["", "Per level: medians over the seeds (widenings: sum).", "",
+            f"| level | seeds | canvas {la} | {lb} | crossings {la} | {lb} | wire {la} | {lb} | widen {la} | {lb} "
+            f"| wall_s {la} | {lb} |", "|---|" + "---:|" * 11]
+    regress, slow, rows = [], [], {}
+    for lv, ks in levels.items():
+        med = lambda d, f: statistics.median(d[k][f] for k in ks)
+        x = {f: med(a, f) for f in ("canvas_px", "crossings", "wire_px")}
+        y = {f: med(b, f) for f in ("canvas_px", "crossings", "wire_px")}
+        wa = statistics.median(wall(a, ta, k) for k in ks)
+        wb = statistics.median(wall(b, tb, k) for k in ks)
+        wid = sum(a[k]["widenings"] for k in ks), sum(b[k]["widenings"] for k in ks)
+        rows[lv] = x, y
+        out.append(f"| {lv} | {len(ks)} | {x['canvas_px']:g} | {y['canvas_px']:g} | {x['crossings']:g} | "
+                   f"{y['crossings']:g} | {x['wire_px']:g} | {y['wire_px']:g} | {wid[0]} | {wid[1]} | "
+                   f"{wa:.1f} | {wb:.1f} |")
         if y["canvas_px"] > x["canvas_px"] or y["crossings"] > x["crossings"]:
-            regress.append(k)
-        wa, wb = wall(a, ta, k), wall(b, tb, k)
+            regress.append(lv)
         if wb > wa * TIME_TOL and wb - wa > TIME_FLOOR:
-            slow.append(f"{k} ({wa:.1f} -> {wb:.1f} s, +{(wb / wa - 1) * 100:.0f}%)")
-    out += ["", "### Regressions (worse canvas or crossings)", ""]
-    out += [f"- {k}: canvas {a[k]['canvas_px']} -> {b[k]['canvas_px']}, crossings {a[k]['crossings']} -> "
-            f"{b[k]['crossings']}" for k in regress] or ["- none"]
-    out += ["", "### Slow builds (more than 20% slower)", ""] + ([f"- {s}" for s in slow] or ["- none"])
+            slow.append(f"{lv} ({wa:.1f} -> {wb:.1f} s median, +{(wb / wa - 1) * 100:.0f}%)")
+    out += ["", "### Regressions (worse median canvas or crossings)", ""]
+    out += [f"- {lv}: canvas {rows[lv][0]['canvas_px']:g} -> {rows[lv][1]['canvas_px']:g}, crossings "
+            f"{rows[lv][0]['crossings']:g} -> {rows[lv][1]['crossings']:g}" for lv in regress] or ["- none"]
+    out += ["", "### Slow levels (median build time more than 20% slower)", ""] + ([f"- {s}" for s in slow] or ["- none"])
     ok = lambda v: "PASS" if v else "FAIL"
     out += ["", f"**Verdict** vs {la}: canvas: {ok(B['canvas_px'] <= A['canvas_px'])} "
             f"({A['canvas_px']} -> {B['canvas_px']}); crossings: {ok(B['crossings'] <= A['crossings'])} "
