@@ -1,5 +1,6 @@
 """The frozen reference router (tests/reference) must agree with the current router."""
 
+import dataclasses
 import math
 import os
 import random
@@ -20,10 +21,11 @@ from tests.test_e2e import FIX, HAVE_CA, KERNELS
 
 
 def fixture_lattice(name: str, seed: int = 1) -> Lattice:
-    """The lattice `casynth build` routes first for a fixture netlist and its kernel level (same calls as build)."""
+    """The lattice `casynth build` routes first for a fixture netlist and its kernel level (same calls as build),
+    with the pin copies stripped from the tiles: the frozen reference router predates terminal groups."""
     spec = load_level(os.path.join(KERNELS, name + ".lua"))
     nl = _read_netlist(FIX / (name + ".json"), "top")
-    tiles = load_library()
+    tiles = {k: dataclasses.replace(t, copies=()) for k, t in load_library().items()}
     params = PlaceParams(seed=seed)
     plan = initial_placement(nl, tiles, spec, params)
     plan = anneal(nl, tiles, spec, plan, params, None)
@@ -33,18 +35,20 @@ def fixture_lattice(name: str, seed: int = 1) -> Lattice:
 
 @unittest.skipUnless(HAVE_CA, "CA repo not available (set CASYNTH_CA_REPO)")
 class ReferenceTest(unittest.TestCase):
+    # cleanup_after=None: the reference router predates the clean-up pass (adder4bit stalls long enough to trigger it)
     def test_reference_matches_current_router(self):
         for name in ("halfadder", "fulladder", "adder4bit"):
             with self.subTest(level=name):
                 lat = fixture_lattice(name)
-                self.assertEqual(route_all(lat, RouteParams()), pathfinder_ref.route_all(lat, RouteParams()))
+                self.assertEqual(route_all(lat, RouteParams(cleanup_after=None)),
+                                 pathfinder_ref.route_all(lat, RouteParams()))
 
     def test_route_all_matches_reference_on_fixtures(self):
         for name in ("halfadder", "decoder_2bit", "adder4bit", "register4"):
             with self.subTest(level=name):
                 lat = fixture_lattice(name)
                 try:
-                    got = route_all(lat, RouteParams())
+                    got = route_all(lat, RouteParams(cleanup_after=None))
                 except RoutingFailed as e:
                     with self.assertRaises(RoutingFailed) as ref:
                         pathfinder_ref.route_all(lat, RouteParams())

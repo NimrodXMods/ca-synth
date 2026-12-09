@@ -49,13 +49,18 @@ def resources_used(edges: Iterable[Edge], terminals: Iterable[Node]) -> dict[Nod
 
 def route_net(lat: Lattice, net: int, cost: Callable[[Node, str], float],
               bbox: tuple[int, int, int, int], bend_cost: float) -> set[Edge] | None:
-    """Route `net` as a tree grown from its first terminal; None if a terminal is unreachable.
+    """Route `net` as a tree grown from its first terminal group; None if a group is unreachable.
+
+    Each terminal t of `lat.terminals[net]` is a group: t plus its copies `lat.copies[t]` (a pin's access points,
+    connected inside the tile). All nodes of the first group start as tree nodes; reaching any node of a group
+    satisfies it, and all its nodes join the tree as sources for later branches (a net may pass through a tile
+    by its pin copies). With no copies every group is a single node.
 
     `cost(node, resource)` prices using "h", "v" or "hv" at a node (math.inf = forbidden). It must be pure for
     the duration of the call (the same value for the same arguments): each (node, resource) is asked at most once
     and the answer reused (_CostMemo), across every Steiner step and both passes of a step.
     `bbox` = (i0, j0, i1, j1), inclusive: the search never leaves it.
-    Each step joins the nearest remaining terminal with a multi-source A* from every tree node of degree < 3.
+    Each step joins the nearest remaining group with a multi-source A* from every tree node of degree < 3.
     The new branch never enters a node of the tree or of itself, so no node ever reaches degree 4
     (see _search for the fallback that keeps this rule from hiding legal routes).
     """
@@ -66,11 +71,14 @@ def route_net(lat: Lattice, net: int, cost: Callable[[Node, str], float],
         return None  # no edge leaves or enters a node outside the lattice, so that terminal never joins the tree
     flags = lat.flags()
     nj, node = flags.nj, flags.node
-    ks = [i * nj + j for i, j in terminals]
+    copies = lat.copies
+    groups = [(t,) + copies.get(t, ()) for t in terminals]
+    groups = [tuple(i * nj + j for i, j in g) for g in groups]
     memo = _CostMemo(cost, flags)
-    degree = {ks[0]: 0}
+    degree = dict.fromkeys(groups[0], 0)
     edges: set[Edge] = set()
-    remaining = set(ks[1:])
+    remaining = {k for g in groups[1:] for k in g}
+    group_of = {k: g for g in groups[1:] if len(g) > 1 for k in g}  # only groups with copies
     while remaining:
         path = _search(flags, net, memo, bbox, bend_cost, degree, remaining)
         if path is None:
@@ -79,7 +87,10 @@ def route_net(lat: Lattice, net: int, cost: Callable[[Node, str], float],
             edges.add(_edge(node[a], node[b]))
             degree[a] = degree.get(a, 0) + 1
             degree[b] = degree.get(b, 0) + 1
-        remaining.discard(path[-1])
+        end = path[-1]
+        for k in group_of.get(end, (end,)):
+            remaining.discard(k)
+            degree.setdefault(k, 0)
     return edges
 
 

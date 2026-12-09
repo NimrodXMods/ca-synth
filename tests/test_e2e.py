@@ -60,6 +60,33 @@ class BuildTest(unittest.TestCase):
             self.assertEqual(p.returncode, 0, p.stdout + p.stderr)
             self.assertIn("check: PASS", p.stdout)
 
+    def test_cells_dir(self):
+        # --cells loads the tiles from a directory: the default library given explicitly builds the same PNG
+        level = os.path.join(KERNELS, "halfadder.lua")
+        with tempfile.TemporaryDirectory() as tmp:
+            pngs = []
+            for extra in ((), ("--cells", ROOT / "cells")):
+                png = Path(tmp) / f"ha{len(pngs)}.png"
+                code, out = run_main("build", ROOT / "examples" / "halfadder.v", "--level", level,
+                                     "--netlist", FIX / "halfadder.json", "-o", png, *extra)
+                self.assertEqual(code, 0, out)
+                self.assertIn("check: PASS", out)
+                pngs.append(png.read_bytes())
+            self.assertEqual(pngs[0], pngs[1])
+            empty, broken = Path(tmp) / "empty", Path(tmp) / "broken"
+            empty.mkdir()
+            broken.mkdir()
+            (broken / "CA_INV.tile").write_text("\n".join(["# cell: CA_INV", "# pins: A=in Y=out", "A#.#..Y"]),
+                                                encoding="utf-8")  # edge wire that is no pin: not a valid tile
+            for d in (empty, broken, Path(tmp) / "missing"):
+                with self.subTest(cells=d.name):
+                    code, out = run_main("build", ROOT / "examples" / "halfadder.v", "--level", level,
+                                         "--netlist", FIX / "halfadder.json", "-o", Path(tmp) / "x.png",
+                                         "--cells", d)
+                    self.assertEqual(code, 1, out)
+                    self.assertIn("error:", out)
+                    self.assertFalse((Path(tmp) / "x.png").exists())
+
     def test_port_mismatch_is_error(self):
         with open(os.path.join(KERNELS, "halfadder.lua"), encoding="utf-8") as f:
             text = f.read()

@@ -39,7 +39,9 @@ def corridor_lattice():
 
 class RouteAllTest(unittest.TestCase):
     def assertLegal(self, lat, routes):
-        """Every net is a tree over its terminals, and no h or v resource holds two nets."""
+        """Every net is a forest that touches each terminal group (a primary pin node or one of its copies) and is
+        connected through those groups (a pin's access points are joined inside its tile); no h or v resource holds
+        two nets."""
         self.assertEqual(set(routes), set(lat.terminals))
         holders = defaultdict(set)
         for net, rn in routes.items():
@@ -49,15 +51,30 @@ class RouteAllTest(unittest.TestCase):
                 continue
             adj = adjacency(rn.edges)
             nodes = set(adj)
-            self.assertTrue(set(terms) <= nodes, (net, terms))
-            self.assertEqual(len(rn.edges), len(nodes) - 1)
-            seen, stack = set(), [terms[0]]
-            while stack:
-                n = stack.pop()
-                if n not in seen:
-                    seen.add(n)
-                    stack.extend(adj[n])
-            self.assertEqual(seen, nodes)
+            groups = [(t,) + lat.copies.get(t, ()) for t in terms]
+            for g in groups:
+                self.assertTrue(nodes & set(g), (net, g))
+            comp = {}
+            for start in sorted(nodes):
+                if start in comp:
+                    continue
+                stack = [start]
+                while stack:
+                    n = stack.pop()
+                    if n not in comp:
+                        comp[n] = start
+                        stack.extend(adj[n])
+            self.assertEqual(len(rn.edges), len(nodes) - len(set(comp.values())))  # a forest
+            joined = {comp[next(iter(nodes & set(groups[0])))]}
+            grew = True
+            while grew:
+                grew = False
+                for g in groups:
+                    cs = {comp[n] for n in g if n in nodes}
+                    if cs & joined and not cs <= joined:
+                        joined |= cs
+                        grew = True
+            self.assertEqual(joined, set(comp.values()), net)
             self.assertLessEqual(max(len(nb) for nb in adj.values()), 3)
             for u, v in rn.edges:
                 self.assertTrue(lat.edge_ok(u, v, net), (net, u, v))
@@ -94,8 +111,8 @@ class RouteAllTest(unittest.TestCase):
 
     def test_three_nets_share_corridor_without_overuse(self):
         lat = corridor_lattice()
-        with self.assertRaises(RoutingFailed):  # the first pass alone overuses the middle gap
-            route_all(lat, RouteParams(max_iters=1))
+        with self.assertRaises(RoutingFailed):  # the first pass alone overuses the middle gap (negotiation only)
+            route_all(lat, RouteParams(max_iters=1, cleanup_after=None))
         routes = route_all(lat, RouteParams())
         self.assertLegal(lat, routes)
         gap_rows = sorted(j for net in routes for (a, b) in routes[net].edges
@@ -113,7 +130,6 @@ class RouteAllTest(unittest.TestCase):
         self.assertEqual(len(routes[1].edges), 4 + 4 + 4)
 
     def test_placed_nand_routes(self):
-        # cell at x = 20: at x = 10 pin A (node (5, 6)) is reachable only via (4, 6), the strip exit of pin b
         tiles = load_library()
         nl = Netlist([Cell("u1", "CA_NAND2", {"A": 1, "B": 2, "Y": 3})], {"a": [1], "b": [2]}, {"y": [3]})
         spec = PortSpec([Port("a", 1, True), Port("b", 1, True), Port("y", 1, False)])
@@ -192,6 +208,17 @@ class RouteAllTest(unittest.TestCase):
             route_all(self._impossible_lattice(), RouteParams(patience=None, max_iters=12),
                       on_round=lambda r, score: rounds.append(r))
         self.assertEqual(rounds, list(range(12)))
+
+    def test_patience_zero_never_stops_on_a_new_best_round(self):
+        # stall 0 means the round just set a new best: patience=0 must not stop at round 0 (old behaviour: it stops
+        # at the first round that is not a new best)
+        rounds = []
+        with self.assertRaises(RoutingFailed):
+            route_all(self._impossible_lattice(), RouteParams(patience=0, max_iters=12, cleanup_after=None),
+                      on_round=lambda r, score: rounds.append((r, score)))
+        self.assertGreater(len(rounds), 1)
+        self.assertTrue(all(rounds[i][1] < min(s for _r, s in rounds[:i]) for i in range(1, len(rounds) - 1)))
+        self.assertGreaterEqual(rounds[-1][1], min(s for _r, s in rounds[:-1]))  # stopped on a non-improving round
 
     def test_patience_counts_unrouted_nets(self):
         wall = {(3, j) for j in range(5)}

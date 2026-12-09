@@ -27,10 +27,10 @@ def inverter():
     spec = PortSpec([Port("a", 1, True), Port("y", 1, False)],
                     [{"a": 0, "y": 1}, {"a": 1, "y": 0}], ["a=0", "a=1"])
     nl = Netlist([Cell("u1", "CA_INV", {"A": A, "Y": Y})], {"a": [A]}, {"y": [Y]})
-    # Tile pins: A at (0, 2) -> pixel (16, 4) = node (8, 2); Y at (8, 2) -> pixel (24, 4) = node (12, 2).
+    # Tile pins (7x5 tile): A at (0, 2) -> pixel (16, 4) = node (8, 2); Y at (6, 2) -> pixel (22, 4) = node (11, 2).
     pl = Placement({"u1": PlacedCell("u1", 16, 2, 0)}, 32, 16)
     routes = {A: RoutedNet(A, path((0, 2), (8, 2))),
-              Y: RoutedNet(Y, path((12, 2), (13, 2), (13, 6), (0, 6)))}
+              Y: RoutedNet(Y, path((11, 2), (13, 2), (13, 6), (0, 6)))}
     return Layout(pl, routes), nl, spec
 
 

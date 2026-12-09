@@ -1,6 +1,9 @@
 """Routing lattice: node (i, j) is pixel (2i, 2j); an edge paints both nodes and the pixel between.
 
 Each node holds at most one net, so different nets stay at least one black pixel apart.
+
+A cell pin is a terminal group: its primary node (in `terminals`) plus its copy nodes (`copies`), all reserved
+for the pin's net and connected inside the tile. Level pins are single nodes.
 """
 
 from casynth.common.layout import PIN_STRIP, Node, Placement
@@ -40,12 +43,17 @@ class LatticeFlags:
 
 
 class Lattice:
-    """The routing grid. Set it up completely before routing: flags() snapshots it on first call."""
+    """The routing grid. Set it up completely before routing: flags() snapshots it on first call.
+
+    `terminals`: net -> its primary pin nodes and level pin nodes. `copies`: primary pin node -> the nodes of
+    that pin's copies, sorted (absent for a pin without copies); copy nodes are reserved like pin nodes.
+    """
 
     def __init__(self, ni: int, nj: int):
         self.ni = ni
         self.nj = nj
         self.terminals: dict[int, list[Node]] = {}
+        self.copies: dict[Node, tuple[Node, ...]] = {}
         self._blocked: set[Node] = set()
         self._reserved: dict[Node, int] = {}
         self._tile_nodes: set[Node] = set()  # nodes whose pixel lies inside a placed tile
@@ -112,6 +120,16 @@ def build_lattice(pl: Placement, tiles: dict[str, Tile], nl: Netlist, spec: Port
                 lat._blocked.discard(node)
                 lat._reserved[node] = cell.pins[pin_name]
                 lat.terminals.setdefault(cell.pins[pin_name], []).append(node)
+        copy_nodes: dict[str, list[Node]] = {}
+        for c in t.copies:
+            node = ((pc.x + c.x) // 2, (pc.y + c.y) // 2)
+            if lat.in_bounds(node):
+                lat._blocked.discard(node)
+                lat._reserved[node] = cell.pins[c.pin]
+                copy_nodes.setdefault(c.pin, []).append(node)
+        for pin_name, nodes in copy_nodes.items():
+            p = t.pins[pin_name]
+            lat.copies[((pc.x + p.x) // 2, (pc.y + p.y) // 2)] = tuple(sorted(nodes))
 
     if top is not None:
         lat._north_below = (top + 1) // 2
