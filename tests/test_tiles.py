@@ -1,33 +1,60 @@
 import itertools
+import random
+import tempfile
 import unittest
+from pathlib import Path
 
-from casynth.cells.library import load_library
+from casynth.cells.library import load_library, load_tile
 from casynth.checker.extract import extract
 from casynth.common.bitmap import Bitmap
 from casynth.common.celltypes import CELL_TYPES
-from casynth.common.tile import Tile, TilePin
+from casynth.common.tile import Tile, TileCopy, TilePin
+
+FIXTURES = Path(__file__).resolve().parent / "fixtures" / "tiles"
 
 BORDER = 4
 
 
-def _wired(tile: Tile):
-    """Draw `tile` with a black border, extract it like CA, and return (circuit, pin -> net)."""
+def copy_subsets(tile: Tile):
+    """Subsets (tuples) of `tile.copies` to test: all of them up to 2^10, else all-used, none-used,
+    each single copy and a fixed-seed sample of 256 subsets."""
+    copies = tile.copies
+    n = len(copies)
+    if n <= 10:
+        for mask in range(1 << n):
+            yield tuple(c for i, c in enumerate(copies) if mask >> i & 1)
+        return
+    rng = random.Random(0)
+    yield copies
+    yield ()
+    for c in copies:
+        yield (c,)
+    for _ in range(256):
+        yield tuple(c for c in copies if rng.random() < 0.5)
+
+
+def _wired(tile: Tile, used=()):
+    """Draw `tile` (plus the stubs of `used` copies) with a black border, extract it like CA, and
+    return (circuit, pin -> net). Fails if a used copy is not on its pin's net."""
     bmp = Bitmap(tile.w + 2 * BORDER, tile.h + 2 * BORDER)
-    for x, y in tile.wire:
+    for x, y in tile.drawn(used):
         bmp.set(x + BORDER, y + BORDER, 1)
     c = extract(bmp.padded(8))
     pin_net = {name: c.net_at(p.x + BORDER, p.y + BORDER) for name, p in tile.pins.items()}
+    for cp in used:
+        if c.net_at(cp.x + BORDER, cp.y + BORDER) != pin_net[cp.pin]:
+            raise AssertionError(f"{tile.cell_type}: copy of {cp.pin} at ({cp.x}, {cp.y}) is on another net")
     return c, pin_net
 
 
-def eval_tile(tile: Tile, inputs: dict[str, int]) -> dict[str, int]:
+def eval_tile(tile: Tile, inputs: dict[str, int], used=()) -> dict[str, int]:
     """Output pin values of `tile` with its input-pin nets held at `inputs`.
 
     Strict: fails on unwired pins or sockets, shorted or driven input pins, multiple drivers,
     internal crossings, and outputs that never settle to 0/1. A net with no driver reads 0.
     """
     ct = CELL_TYPES[tile.cell_type]
-    c, pin_net = _wired(tile)
+    c, pin_net = _wired(tile, used)
     if c.h_net != c.v_net:
         raise AssertionError(f"{tile.cell_type}: tile contains a 4-way crossing")
     for name, net in pin_net.items():
@@ -153,6 +180,84 @@ class TileTests(unittest.TestCase):
                 for p in t.oriented(o).pins.values():
                     with self.subTest(cell=name, o=o, pin=p.name):
                         self.assertEqual((p.x % 2, p.y % 2), (0, 0))
+
+
+def _tile_text(*rows: str, header: bool = True) -> str:
+    head = ["# cell: CA_INV", "# pins: A=in Y=out"] if header else []
+    return "\n".join(head + list(rows)) + "\n"
+
+
+INV_ROWS = ("a.....y", "a#.#..y", "A#..#.Y", "a#.#..y", "a.....y")
+
+
+class PinCopyTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.inv = load_tile(FIXTURES / "CA_INV.tile")
+
+    def _load(self, text: str) -> Tile:
+        with tempfile.TemporaryDirectory() as d:
+            path = Path(d) / "T.tile"
+            path.write_text(text, encoding="utf-8")
+            return load_tile(path)
+
+    def test_loads_copies(self):
+        t = self.inv
+        self.assertEqual({(c.pin, c.x, c.y) for c in t.copies},
+                         {("A", 0, 0), ("A", 0, 4), ("Y", 6, 0), ("Y", 6, 4)})
+        by_xy = {(c.x, c.y): c for c in t.copies}
+        self.assertEqual(by_xy[(0, 0)].stub, frozenset({(0, 0), (0, 1)}))
+        self.assertEqual(by_xy[(0, 4)].stub, frozenset({(0, 4), (0, 3)}))
+        self.assertEqual(t.wire, frozenset({(0, 2), (1, 1), (1, 2), (1, 3), (3, 1), (4, 2), (3, 3), (6, 2)}))
+        self.assertEqual(t.drawn(()), t.wire)
+        self.assertEqual(t.drawn((by_xy[(0, 0)],)), t.wire | {(0, 0), (0, 1)})
+
+    def test_comment_lines_ignored(self):
+        text = _tile_text("# a note", *INV_ROWS)
+        self.assertEqual(len(self._load(text).copies), 4)
+
+    def test_copies_every_subset_every_orientation(self):
+        ct = CELL_TYPES["CA_INV"]
+        for o in range(8):
+            ot = self.inv.oriented(o)
+            ot.validate()
+            self.assertEqual(len(ot.copies), 4)
+            for used in copy_subsets(ot):
+                with self.subTest(o=o, used=sorted((c.pin, c.x, c.y) for c in used)):
+                    c, pin_net = _wired(ot, used)
+                    self.assertEqual(len(c.nands), ct.nands)
+                    self.assertNotEqual(pin_net["A"], pin_net["Y"])
+                    for bit in (0, 1):
+                        self.assertEqual(eval_tile(ot, {"A": bit}, used), ct.func({"A": bit}))
+
+    def test_ambiguous_stub_rejected(self):
+        with self.assertRaisesRegex(ValueError, "ambiguous"):
+            self._load(_tile_text("aa....y", *INV_ROWS[1:]))
+
+    def test_unconnected_copy_rejected(self):
+        with self.assertRaisesRegex(ValueError, "not connected"):
+            self._load(_tile_text("a.....y", ".#.#..y", *INV_ROWS[2:]))
+
+    def test_copy_at_odd_coordinate_rejected(self):
+        t = self.inv
+        bad = Tile("CA_INV", t.w, t.h, t.wire, t.pins,
+                   t.copies + (TileCopy("A", 0, 1, frozenset({(0, 1)})),))
+        with self.assertRaises(ValueError):
+            bad.validate()
+
+    def test_stub_edge_rules(self):
+        t = self.inv
+        # a stub pixel on the edge at an odd coordinate is fine (the inverter has them);
+        # always-drawn wire there is not
+        bad = Tile("CA_INV", t.w, t.h, t.wire | {(0, 1)}, t.pins, t.copies)
+        with self.assertRaises(ValueError):
+            bad.validate()
+
+    def test_oriented_copies_and_stubs_transform(self):
+        ot = self.inv.oriented(1)  # one clockwise rotation: (x, y) -> (h-1-y, x)
+        self.assertEqual((ot.w, ot.h), (5, 7))
+        by_xy = {(c.pin, c.x, c.y): c for c in ot.copies}
+        self.assertEqual(by_xy[("A", 4, 0)].stub, frozenset({(4, 0), (3, 0)}))
 
 
 if __name__ == "__main__":
