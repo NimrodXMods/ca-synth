@@ -277,7 +277,7 @@ class _StepSearch:
         Both are lower bounds on any real continuation, so together they form an admissible heuristic.
         """
         flags = self.flags
-        node, blocked, tile, reserved = flags.node, flags.blocked, flags.tile, flags.reserved
+        node = flags.node
         nj = flags.nj
         net, cost, bend_cost, tree, goals = self.net, self.cost, self.bend_cost, self.tree, self.goals
         bi0, bj0, bi1, bj1 = self._box()
