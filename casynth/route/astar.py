@@ -51,7 +51,9 @@ def route_net(lat: Lattice, net: int, cost: Callable[[Node, str], float],
               bbox: tuple[int, int, int, int], bend_cost: float) -> set[Edge] | None:
     """Route `net` as a tree grown from its first terminal; None if a terminal is unreachable.
 
-    `cost(node, resource)` prices using "h", "v" or "hv" at a node (math.inf = forbidden).
+    `cost(node, resource)` prices using "h", "v" or "hv" at a node (math.inf = forbidden). It must be pure for
+    the duration of the call (the same value for the same arguments): each (node, resource) is asked at most once
+    and the answer reused (_CostMemo), across every Steiner step and both passes of a step.
     `bbox` = (i0, j0, i1, j1), inclusive: the search never leaves it.
     Each step joins the nearest remaining terminal with a multi-source A* from every tree node of degree < 3.
     The new branch never enters a node of the tree or of itself, so no node ever reaches degree 4
@@ -65,11 +67,12 @@ def route_net(lat: Lattice, net: int, cost: Callable[[Node, str], float],
     flags = lat.flags()
     nj, node = flags.nj, flags.node
     ks = [i * nj + j for i, j in terminals]
+    memo = _CostMemo(cost, flags)
     degree = {ks[0]: 0}
     edges: set[Edge] = set()
     remaining = set(ks[1:])
     while remaining:
-        path = _search(flags, net, cost, bbox, bend_cost, degree, remaining)
+        path = _search(flags, net, memo, bbox, bend_cost, degree, remaining)
         if path is None:
             return None
         for a, b in zip(path, path[1:]):
@@ -78,6 +81,28 @@ def route_net(lat: Lattice, net: int, cost: Callable[[Node, str], float],
             degree[b] = degree.get(b, 0) + 1
         remaining.discard(path[-1])
     return edges
+
+
+class _CostMemo:
+    """`cost` asked lazily, at most once per (node index k, resource): one list per resource, None = not asked yet.
+
+    The hot loops read the lists h, v, hv directly; get(k, r) is the plain lookup.
+    """
+
+    def __init__(self, cost: Callable[[Node, str], float], flags: LatticeFlags):
+        self.cost, self.node = cost, flags.node
+        n = len(flags.node)
+        self.h: list = [None] * n
+        self.v: list = [None] * n
+        self.hv: list = [None] * n
+        self.lists = {"h": self.h, "v": self.v, "hv": self.hv}
+
+    def get(self, k: int, resource: str) -> float:
+        memo = self.lists[resource]
+        c = memo[k]
+        if c is None:
+            c = memo[k] = self.cost(self.node[k], resource)
+        return c
 
 
 def _neighbours(flags: LatticeFlags, k: int) -> list[tuple[int, int]]:
@@ -109,7 +134,7 @@ def _step_allowed(flags: LatticeFlags, ku: int, kv: int, net: int) -> bool:
     return (ru == -1 or ru == net) and (rv == -1 or rv == net)
 
 
-def _search(flags: LatticeFlags, net: int, cost: Callable[[Node, str], float], bbox: tuple[int, int, int, int],
+def _search(flags: LatticeFlags, net: int, memo: _CostMemo, bbox: tuple[int, int, int, int],
             bend_cost: float, tree: dict[int, int], goals: set[int]) -> list[int] | None:
     """Path from a tree node of degree < 3 to any goal, avoiding all other tree nodes and its own nodes.
 
@@ -123,7 +148,7 @@ def _search(flags: LatticeFlags, net: int, cost: Callable[[Node, str], float], b
     cost. It returns the cheapest simple path, unless it hits FALLBACK_PUSH_CAP pushes, in which case the
     first-pass result (possibly None) stands.
     """
-    ss = _StepSearch(flags, net, cost, bbox, bend_cost, tree, goals)
+    ss = _StepSearch(flags, net, memo, bbox, bend_cost, tree, goals)
     nj = flags.nj
     goal_list = sorted(goals)  # k = i * nj + j is monotone in (i, j): the same order as sorting the node tuples
     gi = [g // nj for g in goal_list]
@@ -158,11 +183,12 @@ class _StepSearch:
     a terminal end or a T), an intermediate node "h"/"v" straight or "hv" + bend_cost on a turn, and the goal
     "hv" on arrival. A path never enters a tree node and stops at the first goal it reaches.
     Nodes are indices k into `flags`; a state is k * 5 + the direction index it was entered in (NONE at a source).
+    Charges come from `memo`, shared by every step of the net.
     """
 
-    def __init__(self, flags: LatticeFlags, net: int, cost: Callable[[Node, str], float],
+    def __init__(self, flags: LatticeFlags, net: int, memo: _CostMemo,
                  bbox: tuple[int, int, int, int], bend_cost: float, tree: dict[int, int], goals: set[int]):
-        self.flags, self.net, self.cost, self.bbox = flags, net, cost, bbox
+        self.flags, self.net, self.memo, self.bbox = flags, net, memo, bbox
         self.bend_cost, self.tree, self.goals = bend_cost, tree, goals
 
     def _box(self) -> tuple[int, int, int, int]:
@@ -179,12 +205,14 @@ class _StepSearch:
         against exactly the nodes it has visited. Paths whose g + heur reaches `bound` are dropped.
         With `dominance`, only the cheapest path per state is kept. Without it, every simple path is kept
         (a branch-and-bound tree search), up to FALLBACK_PUSH_CAP pushes; past that it returns None.
-        The moves inline _neighbours, _step_allowed and the charges of the class docstring.
+        The moves inline _neighbours, _step_allowed, the charges of the class docstring and the memo lookups.
         """
         flags = self.flags
         node, blocked, tile, reserved = flags.node, flags.blocked, flags.tile, flags.reserved
         nj = flags.nj
-        net, cost, bend_cost, tree, goals = self.net, self.cost, self.bend_cost, self.tree, self.goals
+        net, bend_cost, tree, goals = self.net, self.bend_cost, self.tree, self.goals
+        memo = self.memo
+        cost, mh, mv, mhv = memo.cost, memo.h, memo.v, memo.hv
         bi0, bj0, bi1, bj1 = self._box()
         steps = tuple((d, di, dj, di * nj + dj) for d, (di, dj) in enumerate(DIRECTIONS))
         push_cap = FALLBACK_PUSH_CAP
@@ -199,7 +227,7 @@ class _StepSearch:
         for s in sorted(tree):  # k is monotone in (i, j): the same order as sorting the node tuples
             if tree[s] >= 3:
                 continue
-            g = cost(node[s], "hv")
+            g = memo.get(s, "hv")
             f = g + heur(*node[s], s * 5 + NONE)
             if f >= bound:
                 continue
@@ -228,6 +256,7 @@ class _StepSearch:
             ui, uj = u
             back = d_in ^ 1 if d_in != NONE else -1
             straight = "h" if d_in < 2 else "v"
+            m_straight = mh if d_in < 2 else mv
             for d, di, dj, dk in steps:
                 if d == back:
                     continue
@@ -243,11 +272,20 @@ class _StepSearch:
                 c = 0.0
                 if d_in != NONE:
                     if d == d_in:
-                        c = cost(u, straight) + 0.0
+                        c = m_straight[k]
+                        if c is None:
+                            c = m_straight[k] = cost(u, straight)
+                        c = c + 0.0
                     else:
-                        c = cost(u, "hv") + bend_cost
+                        c = mhv[k]
+                        if c is None:
+                            c = mhv[k] = cost(u, "hv")
+                        c = c + bend_cost
                 if nxt in goals:
-                    c += cost(node[nxt], "hv")
+                    cg = mhv[nxt]
+                    if cg is None:
+                        cg = mhv[nxt] = cost(node[nxt], "hv")
+                    c += cg
                 ng = g + c
                 if ng == inf:
                     continue
@@ -279,7 +317,8 @@ class _StepSearch:
         flags = self.flags
         node = flags.node
         nj = flags.nj
-        net, cost, bend_cost, tree, goals = self.net, self.cost, self.bend_cost, self.tree, self.goals
+        net, bend_cost, tree, goals = self.net, self.bend_cost, self.tree, self.goals
+        mget = self.memo.get
         bi0, bj0, bi1, bj1 = self._box()
         inf = math.inf
         heappush, heappop = heapq.heappush, heapq.heappop
@@ -316,7 +355,7 @@ class _StepSearch:
             if u in tree:
                 c = 0.0
                 if v_goal:
-                    c += cost(node[v], "hv")
+                    c += mget(v, "hv")
                 nr = r + c
                 if tree[u] < 3 and nr < dist.get(u * 5 + NONE, inf):  # a source, never entered
                     dist[u * 5 + NONE] = nr
@@ -324,16 +363,15 @@ class _StepSearch:
                 continue
             if not (bi0 <= ui <= bi1 and bj0 <= uj <= bj1):
                 continue
-            un = node[u]
             for d_in in range(4):
                 if d_in == d ^ 1:
                     continue
                 if d == d_in:
-                    c = cost(un, "h" if d_in < 2 else "v") + 0.0
+                    c = mget(u, "h" if d_in < 2 else "v") + 0.0
                 else:
-                    c = cost(un, "hv") + bend_cost
+                    c = mget(u, "hv") + bend_cost
                 if v_goal:
-                    c += cost(node[v], "hv")
+                    c += mget(v, "hv")
                 nr = r + c
                 if nr < dist.get(u * 5 + d_in, inf):
                     dist[u * 5 + d_in] = nr

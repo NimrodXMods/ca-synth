@@ -4,6 +4,7 @@ import math
 import os
 import random
 import unittest
+from collections import Counter
 
 from casynth.cells.library import load_library
 from casynth.place import PlaceParams, initial_placement, to_placement
@@ -14,6 +15,7 @@ from casynth.route.astar import route_net
 from casynth.route.pathfinder import RouteParams, RoutingFailed, route_all
 from casynth.__main__ import _read_netlist
 from tests.reference import astar_ref, pathfinder_ref
+from tests.test_astar import GridLattice, NET
 from tests.test_e2e import FIX, HAVE_CA, KERNELS
 
 
@@ -37,7 +39,6 @@ class ReferenceTest(unittest.TestCase):
                 lat = fixture_lattice(name)
                 self.assertEqual(route_all(lat, RouteParams()), pathfinder_ref.route_all(lat, RouteParams()))
 
-
     def test_route_all_matches_reference_on_fixtures(self):
         for name in ("halfadder", "decoder_2bit", "adder4bit", "register4"):
             with self.subTest(level=name):
@@ -50,6 +51,31 @@ class ReferenceTest(unittest.TestCase):
                     self.assertEqual(e.overused, ref.exception.overused)
                     continue
                 self.assertEqual(got, pathfinder_ref.route_all(lat, RouteParams()))
+
+    def test_cost_asked_at_most_once_per_call(self):
+        lat = fixture_lattice("adder4bit")
+        rng = random.Random(5)
+        prices = {}
+
+        def price(n, r):  # pure: a fixed random price per (node, resource)
+            if (n, r) not in prices:
+                prices[(n, r)] = rng.choice((1.0, 1.5, 2.0, 4.0))
+            return prices[(n, r)]
+
+        bbox = (0, 0, lat.ni - 1, lat.nj - 1)
+        nets = sorted(lat.terminals)[:8]
+        self.assertGreaterEqual(len(nets), 4)
+        for net in nets:
+            with self.subTest(net=net):
+                asked = Counter()
+
+                def cost(n, r):
+                    asked[(n, r)] += 1
+                    return price(n, r)
+
+                self.assertIsNotNone(route_net(lat, net, cost, bbox, 0.5))
+                self.assertTrue(asked)
+                self.assertEqual(max(asked.values()), 1, asked.most_common(3))
 
 
 def random_lattice(rng: random.Random) -> tuple[Lattice, int]:
@@ -89,6 +115,35 @@ class RandomReferenceTest(unittest.TestCase):
             bend = rng.choice([0.0, 0.5, 1.0])
             with self.subTest(case=case):
                 self.assertEqual(route_net(lat, net, cost, bbox, bend), astar_ref.route_net(lat, net, cost, bbox, bend))
+
+    def test_matches_reference_on_many_routed_cases(self):
+        # costs below 1 make Manhattan inadmissible in some cases; few blocked nodes, so most cases route
+        rng = random.Random(2027)
+        routed = cases = 0
+        while routed < 1000:
+            cases += 1
+            self.assertLess(cases, 3000, "too few cases route")
+            ni, nj = rng.randint(4, 12), rng.randint(4, 12)
+            nodes = [(i, j) for i in range(ni) for j in range(nj)]
+            terms = rng.sample(nodes, rng.randint(2, 4))
+            free = [n for n in nodes if n not in terms]
+            lat = GridLattice(ni, nj, terms, blocked=rng.sample(free, rng.randint(0, len(nodes) // 10)))
+            table = {((i, j), r): rng.choice((0.25, 1.0, 2.0, 3.0))
+                     for i in range(ni) for j in range(nj) for r in ("h", "v", "hv")}
+            cost = lambda n, r, table=table: table[(n, r)]
+            kind = cases % 3
+            if kind == 0:
+                bbox = (0, 0, ni - 1, nj - 1)
+            elif kind == 1:  # past the border
+                bbox = (-rng.randint(1, 3), -rng.randint(1, 3), ni - 1 + rng.randint(1, 3), nj - 1 + rng.randint(1, 3))
+            else:  # clipped: may cut a terminal off
+                i0, j0 = rng.randint(0, ni // 3), rng.randint(0, nj // 3)
+                bbox = (i0, j0, rng.randint(max(i0, 2 * ni // 3), ni - 1), rng.randint(max(j0, 2 * nj // 3), nj - 1))
+            bend = rng.choice([0.0, 0.5, 1.0])
+            want = astar_ref.route_net(lat, NET, cost, bbox, bend)
+            with self.subTest(case=cases):
+                self.assertEqual(route_net(lat, NET, cost, bbox, bend), want)
+            routed += want is not None
 
 
 if __name__ == "__main__":

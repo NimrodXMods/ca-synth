@@ -18,11 +18,11 @@ class LatticeFlags:
 
     def __init__(self, lat: "Lattice"):
         ni, nj = self.ni, self.nj = lat.ni, lat.nj
-        n = ni * nj
-        self.blocked = bytearray(n)
-        self.tile = bytearray(n)
-        self.reserved = [-1] * n
-        self.band = bytearray(n)
+        size = ni * nj
+        self.blocked = bytearray(size)
+        self.tile = bytearray(size)
+        self.reserved = [-1] * size
+        self.band = bytearray(size)
         self.node = [(i, j) for i in range(ni) for j in range(nj)]
         # members outside the lattice are skipped: their k would alias another node
         for i, j in lat._blocked:
@@ -34,8 +34,9 @@ class LatticeFlags:
         for (i, j), net in lat._reserved.items():
             if 0 <= i < ni and 0 <= j < nj:
                 self.reserved[i * nj + j] = net
+        code = {None: 0, "north": 1, "south": 2}
         for k, n in enumerate(self.node):
-            self.band[k] = {None: 0, "north": 1, "south": 2}[lat.band(n)]
+            self.band[k] = code[lat.band(n)]
 
 
 class Lattice:
