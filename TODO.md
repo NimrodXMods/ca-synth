@@ -70,9 +70,18 @@ CA and record level, commit and result.
 - [x] Level parser: accept `2` (don't-care) test tokens; reject width 0 (v2 Task 1).
 - [ ] Level parser: ignore AddPort calls inside Lua comments.
 - [x] Placement: make the logic-depth DFS iterative (recursion limit near ~1000 levels) (v2 Task 1).
-- [ ] Build time: a failing routing attempt on `npu1` takes about 175 s of its 220 s build; speed up the router or
-      detect non-convergence sooner before larger designs. In progress: `docs/superpowers/specs/2026-12-08-router-speed-design.md`
-      (priorities before v3: build speed, then layout quality; the user, 2026-12-08).
+- [x] Build time: `npu1` builds in about 50 s (was 205 s): integer-indexed A* over flag arrays, per-`route_net` cost
+      memo; all 19 levels give bit-identical PNGs (`tools/bench_routes.py compare`), so no game re-judging was needed.
+      Fail-fast `RouteParams.patience` exists but is opt-in (no value fits adder4bit and npu1; the user, 2026-12-08).
+      Spec: `docs/superpowers/specs/2026-12-08-router-speed-design.md`; plan: `docs/plans/2026-12-router-speed.md`.
+- [ ] Next plan, routing robustness (the user, 2026-12-08): feedthroughs (reserve routing gaps inside rows before
+      routing, sized from a demand estimate; graywolf `feedest.c` idea) and a qrouter-style clean-up pass (from a
+      stalled PathFinder state, reroute the nets holding overused resources with hard same-resource exclusion and
+      rip up blockers; triggered by the patience rule). Aim: first attempts that fail today (`npu1`'s, `adder4bit`'s
+      49-round convergence). A probe of where routing gets stuck is under way to inform the design.
+- [ ] Deferred until the v3 abutted pcell slices exist (larger cell counts, large cell size differences; the user,
+      2026-12-08): analytic/quadratic placement (nextpnr `placer_heap` / SimPL) and an overlap-penalty placer
+      (TimberWolf `twmc`); the router's centroid `bias_cost` can go with the layout-quality work.
 - [ ] Tests: add a NAND(X,0)=1 evaluator regression test; attach outward stubs to every tile pin in all 8
       orientations. (Deferred minors from the v1 reviews, 2026-12-07; the strict anneal cost decrease on adder4bit
       and the incremental-vs-full cost check are in `tests/test_place.py` since v2 Task 3.)

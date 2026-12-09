@@ -59,6 +59,8 @@ set CASYNTH_YOSYS=R:/oss-cad-suite/bin/yosys.exe
 python -m casynth build examples/halfadder.v --level ..\circuit-artist\assets\default_mod\levels\kernels\halfadder.lua -o out\halfadder.png [--netlist J] [--nand-only] [--seed N] [--max-retries N] [--ca] [--ca-root R] [-v]
 python -m casynth check out\halfadder.png (--level L | --ports "a:in:1,b:in:1,s:out:1") [--netlist J] [--ca] [--ca-root R]
 python -m unittest discover -s tests -t . -v
+python tools/bench_routes.py run --label L [--levels a,b] [--jobs N] [--stalls]   (-> out/bench/L.json: sha256, exit, wall_s per level)
+python tools/bench_routes.py compare A B   (same/DIFF per level, exit 1 on any DIFF; identical PNG hashes are the check for result-preserving router changes)
 python -m casynth check out\halfadder.png --level L --ca [--ca-root <CA>/assets/default_mod]   (real game via ca_cli; needs CASYNTH_CA_CLI)
 ```
 
@@ -109,8 +111,11 @@ is such a row, so it says nothing about the reset path.
 **Row placement (v2):** cells sit in rows, each in its own rectangle (tile + gutter), row height = its tallest cell
 (the user, 2026-12-08); initial rows by logic depth (left to right); the annealer swaps/moves/rotates cells with
 HPWL + RUDY congestion + crossing proxy + a row-balance term, and no other area term (the user, 2026-12-08). The
-annealer takes seconds; routing dominates: `npu1` (62 cells, 71 nets) builds in about 220 s, of which a first
-routing attempt that fails takes about 175 s before one widening succeeds (2026-12-08).
+annealer takes seconds; routing dominates: `npu1` (62 cells, 71 nets) builds in about 50 s (205 s before the router speed-up): a first
+routing attempt that fails takes about 37 s, then one widening routes in about 9 s (2026-12-08). `RouteParams.patience`
+(stop an attempt after N rounds without a new best) is opt-in (default `None`): no single value fits, since
+`adder4bit` sits at score 2 for 40 rounds and then converges while `npu1`'s first attempt stalls for good (the user,
+2026-12-08).
 
 **CA fork worktree (`ca_cli`):** draft PR #21 upstream (https://github.com/lets-all-be-stupid-forever/circuit-artist/pull/21) tracks `feat/ca-cli`; commit any ca_cli change there and push to the fork so it lands in the PR; don't merge it into the fork's main (the user, 2026-12-08). `R:\gitrepos\circuit-artist-cli`, branch `feat/ca-cli` (pushed to the fork as `feat/ca-cli`; from the fork's
 `origin/main`; the clone at `R:\gitrepos\circuit-artist` stays on `main` as the rules reference). Build (PowerShell;
