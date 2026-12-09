@@ -4,7 +4,10 @@ from casynth.cells.library import load_library
 from casynth.common.layout import PIN_STRIP, PlacedCell, Placement
 from casynth.common.netlist import Cell, Netlist
 from casynth.common.ports import Port, PortSpec
+from casynth.route import astar
 from casynth.route.lattice import build_lattice
+from tests.test_astar import GridLattice
+from tests.test_e2e import HAVE_CA
 
 
 class LatticeTest(unittest.TestCase):
@@ -72,6 +75,70 @@ class LatticeTest(unittest.TestCase):
         self.assertIsNone(lat.io_kind(1))
         self.assertEqual(lat.io_kind(2), "out")
         self.assertIsNone(lat.band((10, 10)))
+
+
+class LatticeFlagsTest(unittest.TestCase):
+    @unittest.skipUnless(HAVE_CA, "CA repo not available (set CASYNTH_CA_REPO)")
+    def test_edge_flags_match_edge_ok(self):
+        from tests.test_route_reference import fixture_lattice
+        lat = fixture_lattice("npu1")
+        flags = lat.flags()
+        io_nets = [n for n in sorted(lat.terminals) if lat.io_kind(n) is not None]
+        self.assertTrue(io_nets)
+        nets = io_nets[:1] + [n for n in sorted(lat.terminals) if n != io_nets[0]][:4]
+        self.assertEqual(len(set(nets)), 5)
+        for net in nets:
+            checked = 0
+            for i in range(lat.ni):
+                for j in range(lat.nj):
+                    ku = i * lat.nj + j
+                    for _d, kv in astar._neighbours(flags, ku):
+                        v = divmod(kv, lat.nj)
+                        self.assertEqual(astar._step_allowed(flags, ku, kv, net), lat.edge_ok((i, j), v, net),
+                                         (net, (i, j), v))
+                        checked += 1
+            self.assertEqual(checked, 2 * (2 * lat.ni * lat.nj - lat.ni - lat.nj))  # every ordered pair
+
+    def test_border_steps_do_not_wrap(self):
+        lat = GridLattice(3, 4, [])
+        flags = lat.flags()
+        steps = {}
+        for i in range(3):
+            for j in range(4):
+                k = i * 4 + j
+                steps[(i, j)] = {astar.DIRECTIONS[d]: divmod(k2, 4) for d, k2 in astar._neighbours(flags, k)}
+                expect = {d: (i + d[0], j + d[1]) for d in astar.DIRECTIONS
+                          if 0 <= i + d[0] < 3 and 0 <= j + d[1] < 4}
+                self.assertEqual(steps[(i, j)], expect, (i, j))
+        for i in range(3):
+            self.assertNotIn((0, -1), steps[(i, 0)])
+            self.assertNotIn((0, 1), steps[(i, 3)])
+        for j in range(4):
+            self.assertNotIn((-1, 0), steps[(0, j)])
+            self.assertNotIn((1, 0), steps[(2, j)])
+
+    def test_flags_cached_per_instance(self):
+        lat = GridLattice(3, 4, [], blocked={(1, 1)})
+        self.assertIs(lat.flags(), lat.flags())
+        other = GridLattice(3, 4, [], blocked={(2, 3)})
+        self.assertNotEqual(lat.flags().blocked, other.flags().blocked)
+        self.assertEqual(lat.flags().blocked[1 * 4 + 1], 1)
+        self.assertEqual(other.flags().blocked[1 * 4 + 1], 0)
+
+    def test_flags_mirror_lattice_fields(self):
+        lat = build_lattice(Placement({"u1": PlacedCell("u1", 10, 10, 0)}, 60, 40), load_library(),
+                            Netlist([Cell("u1", "CA_NAND2", {"A": 1, "B": 2, "Y": 3})], {"a": [1], "b": [2]},
+                                    {"y": [3]}),
+                            PortSpec([Port("a", 1, True), Port("b", 1, True), Port("y", 1, False)]))
+        f = lat.flags()
+        self.assertEqual((f.ni, f.nj), (lat.ni, lat.nj))
+        for i in range(lat.ni):
+            for j in range(lat.nj):
+                k = i * lat.nj + j
+                self.assertEqual(bool(f.blocked[k]), lat.blocked((i, j)))
+                self.assertEqual(bool(f.tile[k]), (i, j) in lat._tile_nodes)
+                self.assertEqual(f.reserved[k], -1 if lat.reserved((i, j)) is None else lat.reserved((i, j)))
+                self.assertEqual(f.band[k], {None: 0, "north": 1, "south": 2}[lat.band((i, j))])
 
 
 if __name__ == "__main__":

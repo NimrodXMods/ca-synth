@@ -9,7 +9,38 @@ from casynth.common.ports import PortSpec, pin_positions
 from casynth.common.tile import Tile
 
 
+class LatticeFlags:
+    """Flat per-node arrays of a lattice for the search, indexed by k = i * nj + j.
+
+    blocked/tile: 1 or 0 (blocked() and membership of the tile nodes); reserved: the net or -1 for none
+    (net ids are >= 0); band: 0 none, 1 north, 2 south. node[k] is the node tuple (i, j) itself.
+    """
+
+    def __init__(self, lat: "Lattice"):
+        ni, nj = self.ni, self.nj = lat.ni, lat.nj
+        n = ni * nj
+        self.blocked = bytearray(n)
+        self.tile = bytearray(n)
+        self.reserved = [-1] * n
+        self.band = bytearray(n)
+        self.node = [(i, j) for i in range(ni) for j in range(nj)]
+        # members outside the lattice are skipped: their k would alias another node
+        for i, j in lat._blocked:
+            if 0 <= i < ni and 0 <= j < nj:
+                self.blocked[i * nj + j] = 1
+        for i, j in lat._tile_nodes:
+            if 0 <= i < ni and 0 <= j < nj:
+                self.tile[i * nj + j] = 1
+        for (i, j), net in lat._reserved.items():
+            if 0 <= i < ni and 0 <= j < nj:
+                self.reserved[i * nj + j] = net
+        for k, n in enumerate(self.node):
+            self.band[k] = {None: 0, "north": 1, "south": 2}[lat.band(n)]
+
+
 class Lattice:
+    """The routing grid. Set it up completely before routing: flags() snapshots it on first call."""
+
     def __init__(self, ni: int, nj: int):
         self.ni = ni
         self.nj = nj
@@ -20,6 +51,13 @@ class Lattice:
         self._north_below = 0  # nodes with j < this are north of every tile
         self._south_above = nj  # nodes with j >= this are south of every tile
         self._io_kind: dict[int, str] = {}
+        self._flags: LatticeFlags | None = None
+
+    def flags(self) -> LatticeFlags:
+        """The lattice as flat arrays, built on first call and cached: do not mutate the lattice after it."""
+        if self._flags is None:
+            self._flags = LatticeFlags(self)
+        return self._flags
 
     def in_bounds(self, n: Node) -> bool:
         return 0 <= n[0] < self.ni and 0 <= n[1] < self.nj

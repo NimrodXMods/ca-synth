@@ -11,22 +11,18 @@ from collections.abc import Callable, Iterable
 from itertools import count
 
 from casynth.common.layout import Edge, Node
-from casynth.route.lattice import Lattice
+from casynth.route.lattice import Lattice, LatticeFlags
 
 Direction = tuple[int, int]
+# This order makes d ^ 1 the reverse of direction index d, and d < 2 the horizontal ones ("h" passes).
 DIRECTIONS: tuple[Direction, ...] = ((1, 0), (-1, 0), (0, 1), (0, -1))
-State = tuple[Node, Direction | None]  # (node, direction the path entered it in; None at the source)
+NONE = 4  # direction index of a source state (no incoming direction)
+# The search runs on node indices k = i * nj + j (see LatticeFlags) and states k * 5 + direction index.
 FALLBACK_PUSH_CAP = 200_000  # partial paths the fallback search may push in one step
 
 
 def _edge(u: Node, v: Node) -> Edge:
     return (u, v) if u < v else (v, u)
-
-
-def _pass_resource(d_in: Direction, d_out: Direction) -> str:
-    if d_in != d_out:
-        return "hv"
-    return "h" if d_in[0] else "v"
 
 
 def resources_used(edges: Iterable[Edge], terminals: Iterable[Node]) -> dict[Node, str]:
@@ -64,23 +60,57 @@ def route_net(lat: Lattice, net: int, cost: Callable[[Node, str], float],
     terminals = list(dict.fromkeys(lat.terminals.get(net, ())))
     if len(terminals) < 2:
         return set()
-    degree = {terminals[0]: 0}
+    if not all(lat.in_bounds(t) for t in terminals):
+        return None  # no edge leaves or enters a node outside the lattice, so that terminal never joins the tree
+    flags = lat.flags()
+    nj, node = flags.nj, flags.node
+    ks = [i * nj + j for i, j in terminals]
+    degree = {ks[0]: 0}
     edges: set[Edge] = set()
-    remaining = set(terminals[1:])
+    remaining = set(ks[1:])
     while remaining:
-        path = _search(lat, net, cost, bbox, bend_cost, degree, remaining)
+        path = _search(flags, net, cost, bbox, bend_cost, degree, remaining)
         if path is None:
             return None
-        for u, v in zip(path, path[1:]):
-            edges.add(_edge(u, v))
-            degree[u] = degree.get(u, 0) + 1
-            degree[v] = degree.get(v, 0) + 1
+        for a, b in zip(path, path[1:]):
+            edges.add(_edge(node[a], node[b]))
+            degree[a] = degree.get(a, 0) + 1
+            degree[b] = degree.get(b, 0) + 1
         remaining.discard(path[-1])
     return edges
 
 
-def _search(lat: Lattice, net: int, cost: Callable[[Node, str], float], bbox: tuple[int, int, int, int],
-            bend_cost: float, tree: dict[Node, int], goals: set[Node]) -> list[Node] | None:
+def _neighbours(flags: LatticeFlags, k: int) -> list[tuple[int, int]]:
+    """(direction index, neighbour index) of every in-bounds neighbour of node k, in DIRECTIONS order."""
+    nj = flags.nj
+    i, j = divmod(k, nj)
+    out = []
+    if i + 1 < flags.ni:
+        out.append((0, k + nj))
+    if i > 0:
+        out.append((1, k - nj))
+    if j + 1 < nj:
+        out.append((2, k + 1))
+    if j > 0:
+        out.append((3, k - 1))
+    return out
+
+
+def _step_allowed(flags: LatticeFlags, ku: int, kv: int, net: int) -> bool:
+    """Lattice.edge_ok(u, v, net) for neighbouring in-bounds nodes ku, kv."""
+    if flags.blocked[ku] or flags.blocked[kv]:
+        return False
+    tu, tv = flags.tile[ku], flags.tile[kv]
+    ru, rv = flags.reserved[ku], flags.reserved[kv]
+    if tu and (tv or ru != net):
+        return False  # leave a tile only from a pin node, outward, for its own net
+    if tv and (tu or rv != net):
+        return False
+    return (ru == -1 or ru == net) and (rv == -1 or rv == net)
+
+
+def _search(flags: LatticeFlags, net: int, cost: Callable[[Node, str], float], bbox: tuple[int, int, int, int],
+            bend_cost: float, tree: dict[int, int], goals: set[int]) -> list[int] | None:
     """Path from a tree node of degree < 3 to any goal, avoiding all other tree nodes and its own nodes.
 
     First pass: A* over states (node, incoming direction) with a Manhattan heuristic, keeping only the
@@ -93,18 +123,29 @@ def _search(lat: Lattice, net: int, cost: Callable[[Node, str], float], bbox: tu
     cost. It returns the cheapest simple path, unless it hits FALLBACK_PUSH_CAP pushes, in which case the
     first-pass result (possibly None) stands.
     """
-    ss = _StepSearch(lat, net, cost, bbox, bend_cost, tree, goals)
-    goal_list = sorted(goals)
+    ss = _StepSearch(flags, net, cost, bbox, bend_cost, tree, goals)
+    nj = flags.nj
+    goal_list = sorted(goals)  # k = i * nj + j is monotone in (i, j): the same order as sorting the node tuples
+    gi = [g // nj for g in goal_list]
+    gj = [g % nj for g in goal_list]
 
-    def manhattan(n: Node, _d: Direction | None) -> float:
-        return min(abs(n[0] - g[0]) + abs(n[1] - g[1]) for g in goal_list)
+    if len(goal_list) == 1:
+        a, b = gi[0], gj[0]
+
+        def manhattan(i: int, j: int, _state: int) -> int:
+            return abs(i - a) + abs(j - b)
+    else:
+        pairs = list(zip(gi, gj))
+
+        def manhattan(i: int, j: int, _state: int) -> int:
+            return min([abs(i - a) + abs(j - b) for a, b in pairs])
 
     path, found, refused = ss.forward(manhattan, math.inf, dominance=True)
     if refused:
         rest, floor = ss.remaining_cost(found)
         # only strictly cheaper routes are of interest; the margin keeps float ties out of the search
         bound = found - 1e-9 * max(1.0, found) if found < math.inf else math.inf
-        alt, _cost, _ = ss.forward(lambda n, d: rest.get((n, d), floor), bound, dominance=False)
+        alt, _cost, _ = ss.forward(lambda i, j, s: rest.get(s, floor), bound, dominance=False)
         if alt is not None:
             path = alt
     return path
@@ -116,138 +157,193 @@ class _StepSearch:
     A node is charged when the path leaves it (both directions known): the source "hv" up front (it becomes
     a terminal end or a T), an intermediate node "h"/"v" straight or "hv" + bend_cost on a turn, and the goal
     "hv" on arrival. A path never enters a tree node and stops at the first goal it reaches.
+    Nodes are indices k into `flags`; a state is k * 5 + the direction index it was entered in (NONE at a source).
     """
 
-    def __init__(self, lat: Lattice, net: int, cost: Callable[[Node, str], float],
-                 bbox: tuple[int, int, int, int], bend_cost: float, tree: dict[Node, int], goals: set[Node]):
-        self.lat, self.net, self.cost, self.bbox = lat, net, cost, bbox
+    def __init__(self, flags: LatticeFlags, net: int, cost: Callable[[Node, str], float],
+                 bbox: tuple[int, int, int, int], bend_cost: float, tree: dict[int, int], goals: set[int]):
+        self.flags, self.net, self.cost, self.bbox = flags, net, cost, bbox
         self.bend_cost, self.tree, self.goals = bend_cost, tree, goals
 
-    def _can_enter(self, u: Node, v: Node) -> bool:
+    def _box(self) -> tuple[int, int, int, int]:
+        """The bbox clipped to the lattice: a node is in it iff it is in both."""
         i0, j0, i1, j1 = self.bbox
-        return (i0 <= v[0] <= i1 and j0 <= v[1] <= j1 and v not in self.tree
-                and self.lat.edge_ok(u, v, self.net))
+        return max(i0, 0), max(j0, 0), min(i1, self.flags.ni - 1), min(j1, self.flags.nj - 1)
 
-    def _step(self, u: Node, d_in: Direction | None, d: Direction, v: Node) -> float:
-        c = 0.0
-        if d_in is not None:
-            c = self.cost(u, _pass_resource(d_in, d)) + (self.bend_cost if d != d_in else 0.0)
-        if v in self.goals:
-            c += self.cost(v, "hv")
-        return c
-
-    def forward(self, heur: Callable[[Node, Direction | None], float], bound: float,
-                dominance: bool) -> tuple[list[Node] | None, float, bool]:
+    def forward(self, heur: Callable[[int, int, int], float], bound: float,
+                dominance: bool) -> tuple[list[int] | None, float, bool]:
         """Best-first search; returns (path or None, its cost, whether a step into its own path was refused).
 
+        `heur(i, j, state)` estimates the rest from a state at node (i, j).
         Heap entries carry an immutable parent chain (node, direction, parent), so a path is checked
         against exactly the nodes it has visited. Paths whose g + heur reaches `bound` are dropped.
         With `dominance`, only the cheapest path per state is kept. Without it, every simple path is kept
         (a branch-and-bound tree search), up to FALLBACK_PUSH_CAP pushes; past that it returns None.
+        The moves inline _neighbours, _step_allowed and the charges of the class docstring.
         """
+        flags = self.flags
+        node, blocked, tile, reserved = flags.node, flags.blocked, flags.tile, flags.reserved
+        nj = flags.nj
+        net, cost, bend_cost, tree, goals = self.net, self.cost, self.bend_cost, self.tree, self.goals
+        bi0, bj0, bi1, bj1 = self._box()
+        steps = tuple((d, di, dj, di * nj + dj) for d, (di, dj) in enumerate(DIRECTIONS))
+        push_cap = FALLBACK_PUSH_CAP
+        inf = math.inf
+        heappush, heappop = heapq.heappush, heapq.heappop
         seq = count()
         heap: list = []
-        best: dict[State, float] = {}
+        best: dict[int, float] = {}
         refused = False
-        reached: set[Node] = set()  # nodes some pushed path has entered
+        expanded: set[int] = set()  # nodes some popped path has expanded: every node on a chain is one
         pushes = 0
-        for s in sorted(self.tree):
-            if self.tree[s] >= 3:
+        for s in sorted(tree):  # k is monotone in (i, j): the same order as sorting the node tuples
+            if tree[s] >= 3:
                 continue
-            g = self.cost(s, "hv")
-            f = g + heur(s, None)
+            g = cost(node[s], "hv")
+            f = g + heur(*node[s], s * 5 + NONE)
             if f >= bound:
                 continue
-            best[(s, None)] = g
-            heapq.heappush(heap, (f, f - g, next(seq), g, (s, None, None)))
+            best[s * 5 + NONE] = g
+            heappush(heap, (f, f - g, next(seq), g, (s, NONE, None)))
 
         while heap:
-            _f, _h, _seq, g, rec = heapq.heappop(heap)
-            node, d_in, _parent = rec
-            if dominance and best.get((node, d_in), math.inf) < g:
+            _f, _h, _seq, g, rec = heappop(heap)
+            k, d_in, _parent = rec
+            if dominance and best.get(k * 5 + d_in, inf) < g:
                 continue
-            if node in self.goals:
+            if k in goals:
                 path = []
                 while rec is not None:
                     path.append(rec[0])
                     rec = rec[2]
                 return path[::-1], g, refused
-            for d in DIRECTIONS:
-                if d_in is not None and d == (-d_in[0], -d_in[1]):
+            expanded.add(k)
+            # edge_ok refuses every step out of a blocked node, another net's node, or a tile node other than
+            # this net's pin
+            ru = reserved[k]
+            if blocked[k] or (ru != -1 and ru != net) or (tile[k] and ru != net):
+                continue
+            tu = tile[k]
+            u = node[k]
+            ui, uj = u
+            back = d_in ^ 1 if d_in != NONE else -1
+            straight = "h" if d_in < 2 else "v"
+            for d, di, dj, dk in steps:
+                if d == back:
                     continue
-                nxt = (node[0] + d[0], node[1] + d[1])
-                if not self._can_enter(node, nxt):
+                vi, vj = ui + di, uj + dj
+                if not (bi0 <= vi <= bi1 and bj0 <= vj <= bj1):
                     continue
-                ng = g + self._step(node, d_in, d, nxt)
-                if ng == math.inf:
+                nxt = k + dk
+                if nxt in tree or blocked[nxt]:
                     continue
-                if nxt in reached and _on_chain(rec, nxt):
+                rv = reserved[nxt]
+                if (rv != -1 and rv != net) or (tile[nxt] and (tu or rv != net)):
+                    continue
+                c = 0.0
+                if d_in != NONE:
+                    if d == d_in:
+                        c = cost(u, straight) + 0.0
+                    else:
+                        c = cost(u, "hv") + bend_cost
+                if nxt in goals:
+                    c += cost(node[nxt], "hv")
+                ng = g + c
+                if ng == inf:
+                    continue
+                if nxt in expanded and _on_chain(rec, nxt):
                     refused = True
                     continue
-                hn = heur(nxt, d)
+                st = nxt * 5 + d
+                hn = heur(vi, vj, st)
                 if ng + hn >= bound:
                     continue
                 if dominance:
-                    if ng >= best.get((nxt, d), math.inf):
+                    if ng >= best.get(st, inf):
                         continue
-                    best[(nxt, d)] = ng
+                    best[st] = ng
                 else:
                     pushes += 1
-                    if pushes > FALLBACK_PUSH_CAP:
-                        return None, math.inf, refused
-                reached.add(nxt)
-                heapq.heappush(heap, (ng + hn, hn, next(seq), ng, (nxt, d, rec)))
-        return None, math.inf, refused
+                    if pushes > push_cap:
+                        return None, inf, refused
+                heappush(heap, (ng + hn, hn, next(seq), ng, (nxt, d, rec)))
+        return None, inf, refused
 
-    def remaining_cost(self, limit: float) -> tuple[dict[State, float], float]:
-        """Cheapest cost from states (sources as (node, None)) to a goal, ignoring the no-revisit rule.
+    def remaining_cost(self, limit: float) -> tuple[dict[int, float], float]:
+        """Cheapest cost from states (sources as k * 5 + NONE) to a goal, ignoring the no-revisit rule.
 
         Backward Dijkstra over states, stopped once costs reach `limit`. Returns (exact costs of the states
         settled, floor): every other state costs at least floor (inf if it cannot reach a goal at all).
         Both are lower bounds on any real continuation, so together they form an admissible heuristic.
         """
-        dist: dict[State, float] = {}
-        rest: dict[State, float] = {}
+        flags = self.flags
+        node, blocked, tile, reserved = flags.node, flags.blocked, flags.tile, flags.reserved
+        nj = flags.nj
+        net, cost, bend_cost, tree, goals = self.net, self.cost, self.bend_cost, self.tree, self.goals
+        bi0, bj0, bi1, bj1 = self._box()
+        inf = math.inf
+        heappush, heappop = heapq.heappush, heapq.heappop
+        dist: dict[int, float] = {}
+        rest: dict[int, float] = {}
         heap: list = []
         seq = count()
-        for t in sorted(self.goals):
-            for d in DIRECTIONS:
-                dist[(t, d)] = 0.0
-                heapq.heappush(heap, (0.0, next(seq), (t, d)))
+        for t in sorted(goals):  # (i, j) order, as k is monotone in (i, j)
+            for d in range(4):
+                dist[t * 5 + d] = 0.0
+                heappush(heap, (0.0, next(seq), t * 5 + d))
         while heap:
-            r, _seq, (v, d) = heapq.heappop(heap)
-            if (v, d) in rest:
+            r, _seq, st = heappop(heap)
+            if st in rest:
                 continue
             if r >= limit:
                 return rest, r
-            rest[(v, d)] = r
-            if d is None:
+            rest[st] = r
+            v, d = divmod(st, 5)
+            if d == NONE:
                 continue  # a source: nothing leads into it
-            u = (v[0] - d[0], v[1] - d[1])
-            if u in self.goals or not self._can_enter(u, v):
+            vi, vj = node[v]
+            di, dj = DIRECTIONS[d]
+            ui, uj = vi - di, vj - dj
+            if not (0 <= ui < flags.ni and 0 <= uj < nj):
+                continue  # outside the lattice: no edge
+            u = ui * nj + uj
+            if u in goals:
                 continue  # a path stops at the first goal, so it never leaves one
-            if u in self.tree:
-                nr = r + self._step(u, None, d, v)
-                if self.tree[u] < 3 and nr < dist.get((u, None), math.inf):  # a source, never entered
-                    dist[(u, None)] = nr
-                    heapq.heappush(heap, (nr, next(seq), (u, None)))
+            # the step u -> v must be legal (as in forward: v in the box, not a tree node, edge_ok)
+            if not (bi0 <= vi <= bi1 and bj0 <= vj <= bj1) or v in tree or not _step_allowed(flags, u, v, net):
                 continue
-            i0, j0, i1, j1 = self.bbox
-            if not (i0 <= u[0] <= i1 and j0 <= u[1] <= j1):
+            v_goal = v in goals
+            if u in tree:
+                c = 0.0
+                if v_goal:
+                    c += cost(node[v], "hv")
+                nr = r + c
+                if tree[u] < 3 and nr < dist.get(u * 5 + NONE, inf):  # a source, never entered
+                    dist[u * 5 + NONE] = nr
+                    heappush(heap, (nr, next(seq), u * 5 + NONE))
                 continue
-            for d_in in DIRECTIONS:
-                if d_in == (-d[0], -d[1]):
+            if not (bi0 <= ui <= bi1 and bj0 <= uj <= bj1):
+                continue
+            un = node[u]
+            for d_in in range(4):
+                if d_in == d ^ 1:
                     continue
-                nr = r + self._step(u, d_in, d, v)
-                if nr < dist.get((u, d_in), math.inf):
-                    dist[(u, d_in)] = nr
-                    heapq.heappush(heap, (nr, next(seq), (u, d_in)))
-        return rest, math.inf
+                if d == d_in:
+                    c = cost(un, "h" if d_in < 2 else "v") + 0.0
+                else:
+                    c = cost(un, "hv") + bend_cost
+                if v_goal:
+                    c += cost(node[v], "hv")
+                nr = r + c
+                if nr < dist.get(u * 5 + d_in, inf):
+                    dist[u * 5 + d_in] = nr
+                    heappush(heap, (nr, next(seq), u * 5 + d_in))
+        return rest, inf
 
 
-def _on_chain(rec, n: Node) -> bool:
+def _on_chain(rec, k: int) -> bool:
     while rec is not None:
-        if rec[0] == n:
+        if rec[0] == k:
             return True
         rec = rec[2]
     return False
