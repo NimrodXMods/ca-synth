@@ -43,7 +43,7 @@ def _build_cmd(label: str, name: str, seed: int | None = None, cells: str | None
     if seed is not None:
         cmd += ["--seed", str(seed)]
     if cells:
-        cmd += ["--cells", str(cells)]
+        cmd += ["--cells", str(Path(cells).resolve())]  # not relative to the --repo worktree
     return cmd
 
 

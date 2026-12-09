@@ -153,6 +153,13 @@ is unchecked, but if it is wire it merges A and B into one net by normal 4-conne
   the case's inputs, then on the next update compare every circuit-output port whose expected
   value is not nil; a `2...` token in a test line means "don't care" (`bits` returns nil).
 
+### Tile pin copies (emitting pixels, 2026-12-09)
+- Stub pixels may sit on a tile edge at odd coordinates. This is safe only because tiles sit at even origins: the
+  outside pixel next to an odd edge stub is odd/odd, and routing (even lattice) never paints it.
+- Exit rule: when the router leaves an access pixel it paints the pixel straight out of the tile. An access pixel
+  with wire on its other three sides then becomes a 4-way crossing (the two runs do not connect), so a copy stub must
+  not sit directly beside an output pin fed from inside the tile; join one column further in.
+
 ### Drivers, floating, loops
 - Two drivers (NAND outputs and/or Lua outputs) on one wire -> STATUS_CONFLICT, hard error
   (wire_graph.c:183-191).

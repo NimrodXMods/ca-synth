@@ -17,7 +17,7 @@ BORDER = 4
 
 def copy_subsets(tile: Tile):
     """Subsets (tuples) of `tile.copies` to test: all of them up to 2^10, else all-used, none-used,
-    each single copy and a fixed-seed sample of 256 subsets."""
+    each single copy, every pair and a fixed-seed sample of 256 subsets."""
     copies = tile.copies
     n = len(copies)
     if n <= 10:
@@ -29,6 +29,7 @@ def copy_subsets(tile: Tile):
     yield ()
     for c in copies:
         yield (c,)
+    yield from itertools.combinations(copies, 2)
     for _ in range(256):
         yield tuple(c for c in copies if rng.random() < 0.5)
 
@@ -85,7 +86,8 @@ def evaluate(tile: Tile, c, pin_net: dict[str, int], inputs: dict[str, int], exi
     """Output pin values of the extracted `tile` (circuit `c`, pin -> net) with its input-pin nets held at `inputs`.
 
     Strict: fails on unwired pins or sockets, shorted or driven input pins, multiple drivers,
-    internal crossings (crossings at access points are allowed with exits), and outputs that never settle
+    internal crossings (exits=True skips the whole-tile crossing check; functional checks still catch a harmful
+    crossing), and outputs that never settle
     to 0/1. A net with no driver reads 0.
     """
     ct = CELL_TYPES[tile.cell_type]
@@ -169,8 +171,9 @@ class TileTests(unittest.TestCase):
         self.assertEqual(self.lib["CA_INV"], load_tile(FIXTURES / "CA_INV.tile"))
 
     def test_library_copies_every_subset_every_orientation(self):
-        # every library tile: every copy subset (copy_subsets: sampled above 10 copies) x 8 orientations, with and
-        # without exit pixels at the access points
+        # every library tile: every copy subset (copy_subsets: sampled above 10 copies, i.e. XOR2 (13), XNOR2 (13) and
+        # MUX2 (12): all, none, singles, every pair, 256 random) x 8 orientations, with and without exit pixels at the
+        # access points
         for name, t in sorted(self.lib.items()):
             with self.subTest(cell=name):
                 check_tile_copies(t)

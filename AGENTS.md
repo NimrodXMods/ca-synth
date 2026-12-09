@@ -115,10 +115,10 @@ HPWL + RUDY congestion + crossing proxy + a row-balance term, and no other area 
 annealer takes seconds; routing dominates: `npu1` (62 cells, 71 nets) builds in about 20 s at `--jobs 1`, with no widening
 (49 s at checkpoint-1, 205 s before the router speed-up; 2026-12-09). `RouteParams.patience`
 (stop an attempt after N rounds without a new best) is opt-in (default `None`): no single value fits, since
-`adder4bit` sits at score 2 for 40 rounds and then converges while `npu1`'s first attempt stalls for good (the user,
-2026-12-08).
+`adder4bit` sits at score 2 for 40 rounds and then converges while `npu1`'s first attempt stalls for good (measured
+without the clean-up pass; the user, 2026-12-08).
 
-**Tile notation (routing-robustness):** `cells/*.tile` draw uppercase = primary pin/wire (always drawn), lowercase at an
+**Tile notation (routing-robustness):** `cells/*.tile` draw `#` = wire, an uppercase letter = the primary pin (always drawn), lowercase at an
 even edge coordinate = a copy of that pin (drawn only when routing uses it), other lowercase = a stub; `# ` lines are
 comments. A stub is the smallest set of lowercase pixels connecting a copy to its pin's always-drawn wire (ambiguous =
 load error; the loader also rejects lowercase pixels in no stub). Edge rule: besides pins and copies at even
@@ -129,12 +129,15 @@ terminal group; the renderer draws only the used stubs; the placer uses the prim
 The sequential tiles (DFF, DLATCH, RSLATCH) are unchanged. Tile tests cover every copy subset (up to 2^10 per tile;
 else all/none/single plus 256 sampled subsets). `build --cells DIR` loads tiles from DIR.
 
-**Router clean-up pass:** when PathFinder has not converged after `RouteParams.cleanup_after=8` rounds, a hard-rule
-clean-up reroutes the nets holding overused resources (`cleanup_orders=4` orderings, `cleanup_neighbours=4` blockers
-ripped up, `cleanup_budget=200` `route_net` calls per clean-up); it never touches `pres_fac` or history and is
-deterministic. `cleanup_after=None` reproduces checkpoint-1 bit for bit. `-v` prints `route: clean-up at round R fixed
+**Router clean-up pass:** runs when the stall count (rounds since the last new best score) reaches
+`RouteParams.cleanup_after=8`, at each further multiple of it, at a patience stop, and once on the last round before
+`RoutingFailed`; off with `cleanup_after=None`. A hard-rule clean-up reroutes the nets holding overused resources
+(`cleanup_orders=4` orderings; `cleanup_neighbours=4` nets from around the overused region (Step C), while blockers of
+failed nets are added in Step B (unbounded); `cleanup_budget=200` caps `route_net` calls per attempt, blocker probes
+included); it never touches `pres_fac` or history and is deterministic. `cleanup_after=None` reproduces checkpoint-1
+bit for bit with checkpoint-1's tiles (copies stripped). `-v` prints `route: clean-up at round R fixed
 it in N reroute(s), S s`. Results vs checkpoint-1 (57 builds, 3 seeds; report `docs/reports/2026-12-routing-robustness.md`):
-total canvas -4.8%, crossings -5.3%, wire -8%, time -39%. The clean-up alone adds about 8% crossings and 13% time; the
+total canvas -4.8%, crossings -5.3%, wire -8%, time -39% (the `--jobs 4` total; `npu1`/`adder4bit` also measured at `--jobs 1`: 49 -> 20 s, 3.3 -> 1.1 s). The clean-up alone adds about 8% crossings and 13% time; the
 gains come from the tiles. All 19 levels and the cells pass in the game with the redrawn tiles (`python -m unittest
 tests.test_ca_e2e tests.test_ca_cells_e2e -v`: 4 tests OK in 53.5 s, including TIE0 as a single pixel; 2026-12-09).
 

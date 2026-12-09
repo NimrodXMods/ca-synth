@@ -110,10 +110,10 @@ class CleanupTest(unittest.TestCase):
     def test_cleanup_respects_budget(self):
         neg = stuck_negotiation(impossible_lattice(), 8)
         neg.p.cleanup_budget = 1
-        calls = []
-        neg.on_cleanup = lambda *a: calls.append(a)
+        before = state(neg)
         self.assertFalse(neg._cleanup())
         self.assertLessEqual(neg.cleanup_reroutes, 1)
+        self.assertEqual(state(neg), before)
 
     def test_cleanup_deterministic(self):
         a = route_all(stuck_lattice(), RouteParams(max_iters=20, cleanup_after=3))

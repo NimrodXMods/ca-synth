@@ -187,6 +187,11 @@ Timing and race concerns:
 
 ## Footprint and pin convention
 
+> **Superseded in part (2026-12-09).** Tiles now carry pin copies and stubs on the ring (copies are extra access
+> pixels of a pin, drawn only when routing uses them), and NAND2/AND2/MUX2 have inputs on the north/south edges.
+> The "inputs west, outputs east" and "black 1-px ring except at pins" lines below describe the original plan; see
+> the tile notation in `AGENTS.md` and the exit rule in `docs/research/ca-rules.md` (section "Tile pin copies").
+
 - **Grid:** each macro occupies a rectangle whose width and height are
   multiples of a pitch `P` (start with P = 8 px, matching the canvas padding
   rule). Placement then works on a coarse grid of P-size slots, same as now.

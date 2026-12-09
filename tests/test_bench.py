@@ -23,6 +23,10 @@ class BenchTest(unittest.TestCase):
         self.assertEqual(bench.parse_build_output(OUT), {"canvas_px": 48 * 56, "crossings": 7, "widenings": 2})
         self.assertEqual(bench.parse_build_output("route: 1 net(s) in 0.1 s\n")["widenings"], 0)
 
+    def test_cells_path_is_made_absolute(self):
+        cmd = bench._build_cmd("lbl", "halfadder", None, "rel/cells")
+        self.assertEqual(cmd[cmd.index("--cells") + 1], str(Path("rel/cells").resolve()))
+
     def test_report_totals(self):
         a = {"l1@1": rec(100, 5, 10), "l2@1": rec(200, 5, 10)}
         b = {"l1@1": rec(90, 6, 11), "l2@1": rec(190, 4, 13)}

@@ -6,6 +6,8 @@ Old = `cells/` at the routing-robustness checkpoint (`d6e06e0`), new = this bran
 
 **Middle west copy:** where two inputs could share the west edge pixel between them (e.g. (0,4) in OR2), it is A's copy: one pixel can serve only one pin.
 
+**Sampled tiles:** XOR2 (13 copies), XNOR2 (13) and MUX2 (12) exceed 10 copies, so the tile tests sample them (all, none, each single copy, every pair, 256 random subsets) instead of covering all subsets.
+
 **No tight variants:** copies never forced a larger tile, so there is no `cells/variants/`.
 
 | Tile | Old | New | Copies |

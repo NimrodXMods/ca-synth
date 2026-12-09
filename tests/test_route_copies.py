@@ -89,6 +89,21 @@ class RouteCopiesTest(unittest.TestCase):
         r = check(bmp, spec, nl)
         self.assertTrue(r.ok, (r.issues, r.failures))
 
+    def test_mid_route_group_passes_through(self):
+        # three mirrored inverters on one A net, stacked: the middle one is reached mid-route (not the first group)
+        # and a later branch sources from its other copy, so the net enters and leaves it
+        cells = [Cell(f"u{i}", "CA_INV", {"A": 1, "Y": 2 + i}) for i in range(3)]
+        nl, spec, tiles, pl, lat = design([[("u0", 4)], [("u1", 4)], [("u2", 4)]],
+                                          "a:in:1,y0:out:1,y1:out:1,y2:out:1", cells,
+                                          {"a": [1]}, {"y0": [2], "y1": [3], "y2": [4]})
+        routes = route_all(lat, RouteParams())
+        used = endpoints(routes[1].edges)
+        prim, copies = access_nodes(pl, tiles, nl, "u1", "A")
+        self.assertEqual(len(used & set(copies)), 2)
+        self.assertNotIn(prim, used)
+        r = check(render(Layout(pl, routes), tiles, nl, spec), spec, nl)
+        self.assertTrue(r.ok, (r.issues, r.failures))
+
     def test_bbox_covers_copies(self):
         nl, _spec, tiles, pl, lat = two_inverters()
         neg = _Negotiation(lat, RouteParams(bbox_margin=0))

@@ -96,7 +96,7 @@ class _Negotiation:
             if best is None or score < best:
                 best, best_round = score, rnd
             stall = rnd - best_round
-            stop = self.p.patience is not None and stall >= self.p.patience
+            stop = self.p.patience is not None and stall > 0 and stall >= self.p.patience
             every = self.p.cleanup_after
             if every is not None and ((stall and stall % every == 0) or stop or rnd == self.p.max_iters - 1):
                 t0 = time.monotonic()

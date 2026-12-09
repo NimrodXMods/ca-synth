@@ -9,7 +9,8 @@ Builds: the 19 example levels x placement seeds 1, 2, 3 (57 builds per label), `
 Timing: totals and per-build `wall_s` come from the `--jobs 4` runs, which inflate times and add noise. The two
 slow levels were re-run alone with `--jobs 1` (seed 1; labels `cp1-t1`, `rr-t1`) and those numbers replace the
 `--jobs 4` ones in the time check and in the table below: npu1@1 49.0 -> 19.6 s, adder4bit@1 3.3 -> 1.1 s. The
-time check ignores differences under 0.5 s.
+time check ignores differences under 0.5 s. Without that noise floor (not part of the spec's criterion) exactly one
+build exceeds +20%: combo_detector@3, 0.76 -> 1.11 s (+46%), a `--jobs 4` measurement.
 
 ## Three-way totals
 

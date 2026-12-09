@@ -209,6 +209,17 @@ class RouteAllTest(unittest.TestCase):
                       on_round=lambda r, score: rounds.append(r))
         self.assertEqual(rounds, list(range(12)))
 
+    def test_patience_zero_never_stops_on_a_new_best_round(self):
+        # stall 0 means the round just set a new best: patience=0 must not stop at round 0 (old behaviour: it stops
+        # at the first round that is not a new best)
+        rounds = []
+        with self.assertRaises(RoutingFailed):
+            route_all(self._impossible_lattice(), RouteParams(patience=0, max_iters=12, cleanup_after=None),
+                      on_round=lambda r, score: rounds.append((r, score)))
+        self.assertGreater(len(rounds), 1)
+        self.assertTrue(all(rounds[i][1] < min(s for _r, s in rounds[:i]) for i in range(1, len(rounds) - 1)))
+        self.assertGreaterEqual(rounds[-1][1], min(s for _r, s in rounds[:-1]))  # stopped on a non-improving round
+
     def test_patience_counts_unrouted_nets(self):
         wall = {(3, j) for j in range(5)}
         lat = GridLattice(7, 5, {1: [(0, 2), (6, 2)]}, blocked=wall)
