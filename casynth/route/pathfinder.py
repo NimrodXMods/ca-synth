@@ -24,7 +24,7 @@ class RouteParams:
     hist_fac: float = 1.0  # history added per unit of overuse left after an iteration
     bend_cost: float = 0.5
     cross_cost: float = 8.0  # added for crossing a net that holds the other resource of a node
-    bbox_margin: int = 4  # search box = terminals' bounding box grown by this, per net
+    bbox_margin: int = 4  # search box = terminal groups' bounding box grown by this, per net
     band_bias: float = 0.5  # north-in / south-out preference, see _band_factor
     # End an attempt after this many rounds without a new best score; None = never (opt-in; the user chose this
     # default, 2026-12-08). Measured stalls: adder4bit stalls 40 rounds at score 2 and then converges; registerfile
@@ -57,6 +57,8 @@ class _Negotiation:
         self.lat, self.p, self.on_round = lat, params, on_round
         self.nets = sorted(lat.terminals)
         self.terms = {net: list(dict.fromkeys(lat.terminals[net])) for net in self.nets}
+        # every node of the net's terminal groups (primaries + their copies), for the search box
+        self.group_nodes = {net: ts + [c for t in ts for c in lat.copies.get(t, ())] for net, ts in self.terms.items()}
         self.occ: dict[tuple[Node, str], int] = {}  # (node, resource) -> number of nets holding it
         self.hist: dict[tuple[Node, str], float] = {}  # (node, resource) -> history factor, default 1
         self.used: dict[int, dict[Node, str]] = {}  # net -> resources it holds per node
@@ -103,6 +105,7 @@ class _Negotiation:
         if edges is None:
             return False
         self.edges[net] = edges
+        # a used copy is an edge end (degree 1, or a turn at a tile corner), so it is "hv" without being listed
         self.used[net] = resources_used(edges, self.terms[net])
         for n, res in self.used[net].items():
             for r in res:
@@ -110,7 +113,8 @@ class _Negotiation:
         return True
 
     def _bbox(self, net: int) -> tuple[int, int, int, int]:
-        ts, m = self.terms[net], self.margin[net]
+        """The bounding box of every node of the net's terminal groups, grown by the net's margin, clipped."""
+        ts, m = self.group_nodes[net], self.margin[net]
         return (max(0, min(t[0] for t in ts) - m), max(0, min(t[1] for t in ts) - m),
                 min(self.lat.ni - 1, max(t[0] for t in ts) + m), min(self.lat.nj - 1, max(t[1] for t in ts) + m))
 
