@@ -82,6 +82,31 @@ class CleanupTest(unittest.TestCase):
         self.assertTrue(ctx.exception.overused)
         self.assertEqual([ok for _r, ok, _n, _s in seen], [False])  # only the final attempt (stall < 8)
 
+    def test_step_c_starts_from_the_snapshot_with_round_one_blockers(self):
+        # Step A/B is made to report failure with net 1 as a blocker it gathered (leaving its reroutes in place);
+        # Step C must start from the state before the clean-up, on a set that holds net 1
+        neg = stuck_negotiation(stuck_lattice(), 3)
+        self.assertEqual(neg._cleanup_set(), [2, 3])
+        before = state(neg)
+        real = neg._cleanup_round
+        calls = []
+
+        def spy(nets):
+            calls.append((list(nets), state(neg)))
+            if len(calls) == 1:
+                _ok, group = real(nets)
+                self.assertNotEqual(state(neg), before)  # round one changed the routes
+                neg._rip_up(1)  # a blocker that round one left unrouted
+                return False, group | {1}
+            return False, set(nets)
+
+        neg._cleanup_round = spy
+        neg._neighbours = lambda region, used, exclude: []
+        self.assertFalse(neg._cleanup())
+        self.assertEqual([c[0] for c in calls], [[2, 3], [1, 2, 3]])
+        self.assertEqual(calls[1][1], before)
+        self.assertEqual(state(neg), before)
+
     def test_cleanup_respects_budget(self):
         neg = stuck_negotiation(impossible_lattice(), 8)
         neg.p.cleanup_budget = 1

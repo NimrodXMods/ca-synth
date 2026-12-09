@@ -208,9 +208,10 @@ class _Negotiation:
              negotiated cost, found by a probe route that is not kept), rip up the whole set and reroute it with the
              previous try's failed nets first (rotated by the try index) and the rest in net order; up to
              cleanup_orders tries;
-          C. if that fails, add the cleanup_neighbours nets with the most routed nodes in the bounding box of the
-             overused nodes (and unrouted nets' terminals), grown by bbox_margin (ties: lower net id first), and
-             repeat A and B once.
+          C. if that fails, restore the snapshot and repeat A and B once from it, on the set enlarged by the blockers
+             A and B gathered and the cleanup_neighbours nets with the most routed nodes in the bounding box of the
+             overused nodes (and unrouted nets' terminals), grown by bbox_margin (ties: lower net id first); skipped
+             if that adds no net.
         Success = no overused resource and every net routed. At most cleanup_budget route_net calls (reroutes and
         probes, failed ones included; the count is left in self.cleanup_reroutes). pres_fac, history and margins
         are never changed; no randomness, so the result is deterministic.
@@ -220,26 +221,36 @@ class _Negotiation:
         region = self._region()
         nets = self._cleanup_set()
         try:
-            if self._cleanup_round(nets):
+            ok, group = self._cleanup_round(nets)
+            if ok:
                 return True
-            extra = self._neighbours(region, snap[2], set(nets))
-            if extra and self._cleanup_round(sorted(set(nets) | set(extra))):
+            self._restore(snap)  # Step C starts from the state before the clean-up, not from Step B's leftovers
+            enlarged = sorted(group | set(self._neighbours(region, snap[2], group)))
+            if len(enlarged) > len(nets) and self._cleanup_round(enlarged)[0]:
                 return True
         except _BudgetSpent:
             pass
-        self.occ, self.hist, self.used, self.edges = snap
+        self._restore(snap)
         return False
 
-    def _cleanup_round(self, nets: list[int]) -> bool:
-        """Steps A and B on `nets` (grows as blockers join); True once the state is legal."""
+    def _restore(self, snap) -> None:
+        """Put back a snapshot (fresh copies, so it can be restored again; the values are never mutated)."""
+        occ, hist, used, edges = snap
+        self.occ, self.hist, self.used, self.edges = dict(occ), dict(hist), dict(used), dict(edges)
+
+    def _cleanup_round(self, nets: list[int]) -> tuple[bool, set[int]]:
+        """Steps A and B on `nets`, which start from a state where every overused resource and unrouted net is in
+        `nets`. Returns (legal?, the set rerouted: `nets` plus the blockers that joined)."""
         failed = self._hard_reroute(nets)
-        if self._legal():
-            return True
         group = set(nets)
+        if self._legal():
+            return True, group
         tried: set[tuple[int, ...]] = {tuple(nets)}
         for k in range(self.p.cleanup_orders):
             if not failed:
-                return False  # every net routed but something still overused: cannot happen with the hard cost
+                # every net of the round's set was rerouted with the hard cost and the rest was untouched from a
+                # start whose conflicts all lie in `nets`, so all routed means legal; kept as a guard
+                return False, group
             for net in failed:
                 group |= self._blockers(net)
             rot = k % len(failed)
@@ -250,8 +261,8 @@ class _Negotiation:
             tried.add(tuple(order))
             failed = self._hard_reroute(order)
             if self._legal():
-                return True
-        return False
+                return True, group
+        return False, group
 
     def _hard_reroute(self, order: list[int]) -> list[int]:
         """Rip up every net of `order`, then route them in that order with the hard cost; the nets that failed."""
