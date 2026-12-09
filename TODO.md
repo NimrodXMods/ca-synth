@@ -74,14 +74,17 @@ CA and record level, commit and result.
       memo; all 19 levels give bit-identical PNGs (`tools/bench_routes.py compare`), so no game re-judging was needed.
       Fail-fast `RouteParams.patience` exists but is opt-in (no value fits adder4bit and npu1; the user, 2026-12-08).
       Spec: `docs/superpowers/specs/2026-12-08-router-speed-design.md`; plan: `docs/plans/2026-12-router-speed.md`.
-- [ ] Next plan, routing robustness (the user, 2026-12-08): feedthroughs (reserve routing gaps inside rows before
-      routing, sized from a demand estimate; graywolf `feedest.c` idea) and a qrouter-style clean-up pass (from a
-      stalled PathFinder state, reroute the nets holding overused resources with hard same-resource exclusion and
-      rip up blockers; triggered by the patience rule). Aim: first attempts that fail today (`npu1`'s, `adder4bit`'s
-      49-round convergence). Probe (2026-12-08): a hard-rule clean-up (reroute the nets holding overused
-      resources plus their blockers) cleared npu1's stuck first attempt in 4 reroutes / 0.7 s and 8 of 10 adder4bit stuck
-      snapshots; npu1's rows have spare vertical tracks (<=66% used), the congestion is the north band where input nets
-      leave the pin strip; seeds 2-6 of npu1 and 2-4 of adder4bit/registerfile all route first time.
+- [x] Routing robustness (the user, 2026-12-08): qrouter-style clean-up pass (`RouteParams.cleanup_*`) and tighter
+      tiles with pin copies (drawings approved by the user, 2026-12-09); report `docs/reports/2026-12-routing-robustness.md`,
+      spec `docs/superpowers/specs/2026-12-08-routing-robustness-design.md`, plan `docs/plans/2026-12-routing-robustness.md`.
+      Game: all 19 levels + cells pass (2026-12-09).
+- [ ] Feedthroughs (reserve routing gaps inside rows before routing, sized from a demand estimate; graywolf `feedest.c`
+      idea) and pin-strip room (the north band where input nets leave the pin strip is `npu1`'s congestion). Deferred.
+- [ ] Routing regressions in the report (14 builds, canvas or crossings worse than checkpoint-1): notably npu1@1
+      crossings 228 -> 399; registerfile canvas up on seeds 1-2 (29760 -> 35904, 27776 -> 29952); combo_detector@3
+      crossings 8 -> 16 and +46% time hidden by the 0.5 s noise floor; dff_w_r and dflipflop_with_enable recur.
+- [ ] Follow-up idea: the clean-up commits the stalled negotiation's detour-heavy routes (npu1's stuck state already
+      had ~410 crossings). Options: an earlier clean-up, or a post-clean-up crossing polish.
 - [ ] Deferred until the v3 abutted pcell slices exist (larger cell counts, large cell size differences; the user,
       2026-12-08): analytic/quadratic placement (nextpnr `placer_heap` / SimPL) and an overlap-penalty placer
       (TimberWolf `twmc`); the router's centroid `bias_cost` can go with the layout-quality work.

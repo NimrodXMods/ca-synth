@@ -59,7 +59,8 @@ set CASYNTH_YOSYS=R:/oss-cad-suite/bin/yosys.exe
 python -m casynth build examples/halfadder.v --level ..\circuit-artist\assets\default_mod\levels\kernels\halfadder.lua -o out\halfadder.png [--netlist J] [--nand-only] [--seed N] [--max-retries N] [--ca] [--ca-root R] [--cells DIR] [-v]
 python -m casynth check out\halfadder.png (--level L | --ports "a:in:1,b:in:1,s:out:1") [--netlist J] [--ca] [--ca-root R]
 python -m unittest discover -s tests -t . -v
-python tools/bench_routes.py run --label L [--levels a,b] [--jobs N] [--stalls]   (-> out/bench/L.json: sha256, exit, wall_s per level)
+python tools/bench_routes.py run --label L [--levels a,b] [--jobs N] [--stalls] [--seeds 1,2,3] [--repo PATH] [--cells DIR]   (-> out/bench/L.json: sha256, exit, wall_s per level; --seeds keys become `level@seed`, --repo builds in another worktree, e.g. a checkpoint)
+python tools/bench_routes.py report A B   (markdown per-level table, totals, regressions, verdict; see docs/reports/2026-12-routing-robustness.md)
 python tools/bench_routes.py compare A B   (same/DIFF per level, exit 1 on any DIFF; identical PNG hashes are the check for result-preserving router changes)
 python -m casynth check out\halfadder.png --level L --ca [--ca-root <CA>/assets/default_mod]   (real game via ca_cli; needs CASYNTH_CA_CLI)
 ```
@@ -111,11 +112,31 @@ is such a row, so it says nothing about the reset path.
 **Row placement (v2):** cells sit in rows, each in its own rectangle (tile + gutter), row height = its tallest cell
 (the user, 2026-12-08); initial rows by logic depth (left to right); the annealer swaps/moves/rotates cells with
 HPWL + RUDY congestion + crossing proxy + a row-balance term, and no other area term (the user, 2026-12-08). The
-annealer takes seconds; routing dominates: `npu1` (62 cells, 71 nets) builds in about 50 s (205 s before the router speed-up): a first
-routing attempt that fails takes about 37 s, then one widening routes in about 9 s (2026-12-08). `RouteParams.patience`
+annealer takes seconds; routing dominates: `npu1` (62 cells, 71 nets) builds in about 20 s at `--jobs 1`, with no widening
+(49 s at checkpoint-1, 205 s before the router speed-up; 2026-12-09). `RouteParams.patience`
 (stop an attempt after N rounds without a new best) is opt-in (default `None`): no single value fits, since
 `adder4bit` sits at score 2 for 40 rounds and then converges while `npu1`'s first attempt stalls for good (the user,
 2026-12-08).
+
+**Tile notation (routing-robustness):** `cells/*.tile` draw uppercase = primary pin/wire (always drawn), lowercase at an
+even edge coordinate = a copy of that pin (drawn only when routing uses it), other lowercase = a stub; `# ` lines are
+comments. A stub is the smallest set of lowercase pixels connecting a copy to its pin's always-drawn wire (ambiguous =
+load error; the loader also rejects lowercase pixels in no stub). Edge rule: besides pins and copies at even
+coordinates, edge wire is allowed only as stubs at odd edge coordinates. Exit rule: an access pixel whose other three
+sides are wire becomes a 4-way crossing once the router paints its exit pixel, so a copy stub must not sit directly
+beside an output pin fed from inside the tile; join one column further in. The router treats a pin's copies as one
+terminal group; the renderer draws only the used stubs; the placer uses the primaries. Drawings: `docs/tiles-review.md`.
+The sequential tiles (DFF, DLATCH, RSLATCH) are unchanged. Tile tests cover every copy subset (up to 2^10 per tile;
+else all/none/single plus 256 sampled subsets). `build --cells DIR` loads tiles from DIR.
+
+**Router clean-up pass:** when PathFinder has not converged after `RouteParams.cleanup_after=8` rounds, a hard-rule
+clean-up reroutes the nets holding overused resources (`cleanup_orders=4` orderings, `cleanup_neighbours=4` blockers
+ripped up, `cleanup_budget=200` `route_net` calls per clean-up); it never touches `pres_fac` or history and is
+deterministic. `cleanup_after=None` reproduces checkpoint-1 bit for bit. `-v` prints `route: clean-up at round R fixed
+it in N reroute(s), S s`. Results vs checkpoint-1 (57 builds, 3 seeds; report `docs/reports/2026-12-routing-robustness.md`):
+total canvas -4.8%, crossings -5.3%, wire -8%, time -39%. The clean-up alone adds about 8% crossings and 13% time; the
+gains come from the tiles. All 19 levels and the cells pass in the game with the redrawn tiles (`python -m unittest
+tests.test_ca_e2e tests.test_ca_cells_e2e -v`: 4 tests OK in 53.5 s, including TIE0 as a single pixel; 2026-12-09).
 
 **CA fork worktree (`ca_cli`):** draft PR #21 upstream (https://github.com/lets-all-be-stupid-forever/circuit-artist/pull/21) tracks `feat/ca-cli`; commit any ca_cli change there and push to the fork so it lands in the PR; don't merge it into the fork's main (the user, 2026-12-08). `R:\gitrepos\circuit-artist-cli`, branch `feat/ca-cli` (pushed to the fork as `feat/ca-cli`; from the fork's
 `origin/main`; the clone at `R:\gitrepos\circuit-artist` stays on `main` as the rules reference). Build (PowerShell;
@@ -149,6 +170,10 @@ Spec: `docs/superpowers/specs/2026-12-07-ca-cli-design.md`; plan: `docs/plans/20
   through synthesis untouched.
 - Row placement (the user, 2026-12-08): cells sit in rows, each in its own rectangle, row height = its tallest cell;
   the annealer has no area term other than the row-balance term.
+
+- Tile drawings approved (the user, 2026-12-09).
+- Keep the 2-px (even-odd) routing lattice (the user, 2026-12-09): free routing would be much slower and more
+  error-prone, and its odd-looking connections are valid.
 
 ## Standing policies
 
