@@ -124,6 +124,7 @@ def _parser() -> argparse.ArgumentParser:
                         "designs with state always are)")
     b.add_argument("--ca-root", help="--root for ca_cli (a mod dir, e.g. <CA>/assets/default_mod) "
                                      "when the level imports shared scripts")
+    b.add_argument("--cells", help="directory of cell tiles (*.tile) to build with (default: the repo's cells/)")
     b.add_argument("-v", "--verbose", action="store_true")
 
     c = sub.add_parser("check", help="check a PNG against a level")
@@ -183,7 +184,12 @@ def build(args) -> int:
             say("  " + m)
         return 1
 
-    tiles = load_library()
+    if args.cells is not None and not Path(args.cells).is_dir():
+        raise CliError(f"--cells: no such directory: {args.cells}")
+    try:
+        tiles = load_library(Path(args.cells) if args.cells else None)
+    except ValueError as e:
+        raise CliError(f"bad tile: {e}") from None
     missing = sorted({c.type for c in nl.cells} - set(tiles))
     if missing:
         raise CliError("no tile for cell type(s): " + ", ".join(missing))

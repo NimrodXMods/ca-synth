@@ -56,7 +56,7 @@ Requires Python 3.10+ and Pillow; yosys via OSS CAD Suite for synthesis.
 
 ```bat
 set CASYNTH_YOSYS=R:/oss-cad-suite/bin/yosys.exe
-python -m casynth build examples/halfadder.v --level ..\circuit-artist\assets\default_mod\levels\kernels\halfadder.lua -o out\halfadder.png [--netlist J] [--nand-only] [--seed N] [--max-retries N] [--ca] [--ca-root R] [-v]
+python -m casynth build examples/halfadder.v --level ..\circuit-artist\assets\default_mod\levels\kernels\halfadder.lua -o out\halfadder.png [--netlist J] [--nand-only] [--seed N] [--max-retries N] [--ca] [--ca-root R] [--cells DIR] [-v]
 python -m casynth check out\halfadder.png (--level L | --ports "a:in:1,b:in:1,s:out:1") [--netlist J] [--ca] [--ca-root R]
 python -m unittest discover -s tests -t . -v
 python tools/bench_routes.py run --label L [--levels a,b] [--jobs N] [--stalls]   (-> out/bench/L.json: sha256, exit, wall_s per level)
@@ -65,7 +65,7 @@ python -m casynth check out\halfadder.png --level L --ca [--ca-root <CA>/assets/
 ```
 
 Env vars: `CASYNTH_CA_CLI` (path to the fork's `ca_cli` exe, e.g. `R:/gitrepos/circuit-artist-cli/build/ca_cli.exe`; enables `check --ca` and `tests/test_ca_e2e.py`, which run the real game simulator and need a desktop session; `run_ca_cli` passes `--root` automatically when the level script sits under a `default_mod` directory (e.g. the CA clone's kernels); scripts elsewhere that `Import "shared/..."` need `--ca-root <CA>/assets/default_mod`), `CASYNTH_YOSYS` (yosys exe; falls back to `yosys` on PATH), `CASYNTH_CA_REPO` (used by the tests to locate the CA clone, default `../circuit-artist`; the CLI itself takes `--level` paths).
-Also `--top NAME` (default `top`) on both commands; `check` takes `--vectors N` (default 256, random vectors beyond 16 input bits) and `--seed N`.
+Also `--top NAME` (default `top`) on both commands; `check` takes `--vectors N` (default 256, random vectors beyond 16 input bits) and `--seed N`; `build --cells DIR` loads the tiles from DIR instead of `cells/` (to compare tile variants).
 `build` and `check` exit 0 on a passing final check; 1 on bad input/port mismatch/failed check, or a game verdict
 other than PASS (FAIL, CIRCUIT_ERROR, LUA_ERROR, TIMEOUT, ABORTED, or no `RESULT:` line); 2 (`build`) if routing
 didn't converge; 3 **unverified**: a design with state passed extraction and DRC but the game did not judge it

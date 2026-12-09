@@ -39,7 +39,9 @@ def corridor_lattice():
 
 class RouteAllTest(unittest.TestCase):
     def assertLegal(self, lat, routes):
-        """Every net is a tree over its terminals, and no h or v resource holds two nets."""
+        """Every net is a forest that touches each terminal group (a primary pin node or one of its copies) and is
+        connected through those groups (a pin's access points are joined inside its tile); no h or v resource holds
+        two nets."""
         self.assertEqual(set(routes), set(lat.terminals))
         holders = defaultdict(set)
         for net, rn in routes.items():
@@ -49,15 +51,30 @@ class RouteAllTest(unittest.TestCase):
                 continue
             adj = adjacency(rn.edges)
             nodes = set(adj)
-            self.assertTrue(set(terms) <= nodes, (net, terms))
-            self.assertEqual(len(rn.edges), len(nodes) - 1)
-            seen, stack = set(), [terms[0]]
-            while stack:
-                n = stack.pop()
-                if n not in seen:
-                    seen.add(n)
-                    stack.extend(adj[n])
-            self.assertEqual(seen, nodes)
+            groups = [(t,) + lat.copies.get(t, ()) for t in terms]
+            for g in groups:
+                self.assertTrue(nodes & set(g), (net, g))
+            comp = {}
+            for start in sorted(nodes):
+                if start in comp:
+                    continue
+                stack = [start]
+                while stack:
+                    n = stack.pop()
+                    if n not in comp:
+                        comp[n] = start
+                        stack.extend(adj[n])
+            self.assertEqual(len(rn.edges), len(nodes) - len(set(comp.values())))  # a forest
+            joined = {comp[next(iter(nodes & set(groups[0])))]}
+            grew = True
+            while grew:
+                grew = False
+                for g in groups:
+                    cs = {comp[n] for n in g if n in nodes}
+                    if cs & joined and not cs <= joined:
+                        joined |= cs
+                        grew = True
+            self.assertEqual(joined, set(comp.values()), net)
             self.assertLessEqual(max(len(nb) for nb in adj.values()), 3)
             for u, v in rn.edges:
                 self.assertTrue(lat.edge_ok(u, v, net), (net, u, v))
@@ -113,7 +130,6 @@ class RouteAllTest(unittest.TestCase):
         self.assertEqual(len(routes[1].edges), 4 + 4 + 4)
 
     def test_placed_nand_routes(self):
-        # cell at x = 20: at x = 10 pin A (node (5, 6)) is reachable only via (4, 6), the strip exit of pin b
         tiles = load_library()
         nl = Netlist([Cell("u1", "CA_NAND2", {"A": 1, "B": 2, "Y": 3})], {"a": [1], "b": [2]}, {"y": [3]})
         spec = PortSpec([Port("a", 1, True), Port("b", 1, True), Port("y", 1, False)])

@@ -7,7 +7,8 @@ point). Lines starting with `# ` (hash, space) are headers or comments; other `#
 Pin copies: a lowercase pin letter at an even coordinate on the tile edge is a copy of that pin, drawn
 only when the routing uses it; any other lowercase pin letter is a stub pixel. A copy's stub is the
 smallest set of that letter's lowercase pixels (copy included) that 4-connects the copy to the pin's
-always-drawn wire; no such set, or two different ones, is a ValueError.
+always-drawn wire; no such set, or two different ones, is a ValueError, and so is a lowercase pixel that
+is in no copy's stub.
 """
 
 from collections import deque
@@ -73,6 +74,9 @@ def load_tile(path) -> Tile:
         for x, y in sorted(px):
             if (x in (0, w - 1) or y in (0, h - 1)) and not (x % 2 or y % 2):
                 copies.append(_copy(path, name, (x, y), px, pins[name], wire))
+        orphans = px - {p for c in copies if c.pin == name for p in c.stub}
+        if orphans:
+            raise ValueError(f"{path}: {name.lower()!r} pixel {min(orphans)} is in no copy's stub")
     tile = Tile(cell, w, h, frozenset(wire), pins, tuple(copies))
     tile.validate()
     return tile

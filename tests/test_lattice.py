@@ -27,25 +27,34 @@ class LatticeTest(unittest.TestCase):
 
     def test_tile_interior_blocked_pins_reserved(self):
         t = self.tile
+        node = lambda x, y: ((10 + x) // 2, (10 + y) // 2)  # noqa: E731
         pa = t.pins["A"]
-        node = ((10 + pa.x) // 2, (10 + pa.y) // 2)
-        self.assertFalse(self.lat.blocked(node))
-        self.assertEqual(self.lat.reserved(node), 1)
+        self.assertFalse(self.lat.blocked(node(pa.x, pa.y)))
+        self.assertEqual(self.lat.reserved(node(pa.x, pa.y)), 1)
+        self.assertTrue(t.copies)
+        for c in t.copies:  # copies: open, reserved for their pin's net
+            self.assertFalse(self.lat.blocked(node(c.x, c.y)))
+            self.assertEqual(self.lat.reserved(node(c.x, c.y)), self.nl.cells[0].pins[c.pin])
+        access = {node(p.x, p.y) for p in t.pins.values()} | {node(c.x, c.y) for c in t.copies}
         for i in range(5, 5 + (t.w + 1) // 2):
             for j in range(5, 5 + (t.h + 1) // 2):
-                if (i, j) not in {((10 + p.x) // 2, (10 + p.y) // 2) for p in t.pins.values()}:
+                if (i, j) not in access:
                     self.assertTrue(self.lat.blocked((i, j)), (i, j))
 
     def test_edge_ok_only_from_pin_outward_for_its_net(self):
         pa = self.tile.pins["A"]
+        self.assertEqual(pa.y, 0)  # A on the north edge
         node = ((10 + pa.x) // 2, (10 + pa.y) // 2)
-        outside = (node[0] - 1, node[1]) if pa.x == 0 else None
-        self.assertIsNotNone(outside)
+        outside = (node[0], node[1] - 1)
         self.assertTrue(self.lat.edge_ok(outside, node, 1))
         self.assertFalse(self.lat.edge_ok(outside, node, 2))
-        inner = (node[0] + 1, node[1])
+        inner = (node[0], node[1] + 1)
         self.assertFalse(self.lat.edge_ok(node, inner, 1))
-        self.assertFalse(self.lat.edge_ok((node[0], node[1] - 1), (node[0] + 1, node[1] - 1), 1))
+        # along the tile edge, even between two access points of the same pin (copy (0,0) and primary (2,0))
+        corner = ((10 + 0) // 2, node[1])
+        self.assertEqual(self.lat.reserved(corner), 1)
+        self.assertFalse(self.lat.edge_ok(corner, node, 1))
+        self.assertTrue(self.lat.edge_ok((corner[0] - 1, corner[1]), corner, 1))  # a copy is left outward
 
     def test_level_pin_strip(self):
         for i in range(4):

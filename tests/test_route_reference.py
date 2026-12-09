@@ -1,5 +1,6 @@
 """The frozen reference router (tests/reference) must agree with the current router."""
 
+import dataclasses
 import math
 import os
 import random
@@ -20,10 +21,11 @@ from tests.test_e2e import FIX, HAVE_CA, KERNELS
 
 
 def fixture_lattice(name: str, seed: int = 1) -> Lattice:
-    """The lattice `casynth build` routes first for a fixture netlist and its kernel level (same calls as build)."""
+    """The lattice `casynth build` routes first for a fixture netlist and its kernel level (same calls as build),
+    with the pin copies stripped from the tiles: the frozen reference router predates terminal groups."""
     spec = load_level(os.path.join(KERNELS, name + ".lua"))
     nl = _read_netlist(FIX / (name + ".json"), "top")
-    tiles = load_library()
+    tiles = {k: dataclasses.replace(t, copies=()) for k, t in load_library().items()}
     params = PlaceParams(seed=seed)
     plan = initial_placement(nl, tiles, spec, params)
     plan = anneal(nl, tiles, spec, plan, params, None)
