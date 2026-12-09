@@ -78,7 +78,10 @@ CA and record level, commit and result.
       routing, sized from a demand estimate; graywolf `feedest.c` idea) and a qrouter-style clean-up pass (from a
       stalled PathFinder state, reroute the nets holding overused resources with hard same-resource exclusion and
       rip up blockers; triggered by the patience rule). Aim: first attempts that fail today (`npu1`'s, `adder4bit`'s
-      49-round convergence). A probe of where routing gets stuck is under way to inform the design.
+      49-round convergence). Probe (2026-12-08): a hard-rule clean-up (reroute the nets holding overused
+      resources plus their blockers) cleared npu1's stuck first attempt in 4 reroutes / 0.7 s and 8 of 10 adder4bit stuck
+      snapshots; npu1's rows have spare vertical tracks (<=66% used), the congestion is the north band where input nets
+      leave the pin strip; seeds 2-6 of npu1 and 2-4 of adder4bit/registerfile all route first time.
 - [ ] Deferred until the v3 abutted pcell slices exist (larger cell counts, large cell size differences; the user,
       2026-12-08): analytic/quadratic placement (nextpnr `placer_heap` / SimPL) and an overlap-penalty placer
       (TimberWolf `twmc`); the router's centroid `bias_cost` can go with the layout-quality work.

@@ -59,8 +59,8 @@ def stall_level(label: str, name: str) -> list[dict]:
     must exceed it.
     """
     import casynth.__main__ as cli_main
-    from casynth.route.pathfinder import RoutingFailed
 
+    os.environ.pop("CASYNTH_CA_CLI", None)  # no game, as in build_level (this runs in its own worker process)
     attempts: list[dict] = []
     real = cli_main.route_all
 
@@ -75,10 +75,7 @@ def stall_level(label: str, name: str) -> list[dict]:
             rec["rounds"] = r + 1
             rec["max_stall"] = max(rec["max_stall"], r - state["best_round"])
 
-        try:
-            routes = real(lat, params, on_round=hook)
-        except RoutingFailed:
-            raise
+        routes = real(lat, params, on_round=hook)
         rec["converged"] = True
         return routes
 
@@ -141,10 +138,16 @@ def run_stalls(args, levels) -> int:
 
 def compare(args) -> int:
     a, b = (json.loads((BENCH / (x + ".json")).read_text(encoding="utf-8")) for x in (args.a, args.b))
+    for label, d in ((args.a, a), (args.b, b)):
+        if not isinstance(d, dict) or not all(isinstance(v, dict) and "sha256" in v for v in d.values()):
+            print(f"error: {label}.json is not a per-level run recording (a --stalls output?)")
+            return 2
     differ = 0
     ta = tb = 0.0
-    for n in a:
-        if n not in b:
+    for n in sorted(set(a) | set(b), key=lambda n: (list(a) + list(b)).index(n)):
+        if n not in a or n not in b:
+            differ += 1
+            print(f"{n:24s} MISSING from {args.a if n not in a else args.b}")
             continue
         same = a[n]["sha256"] == b[n]["sha256"] and a[n]["exit"] == b[n]["exit"]
         differ += not same

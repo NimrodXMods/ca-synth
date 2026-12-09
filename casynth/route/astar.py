@@ -106,7 +106,10 @@ class _CostMemo:
 
 
 def _neighbours(flags: LatticeFlags, k: int) -> list[tuple[int, int]]:
-    """(direction index, neighbour index) of every in-bounds neighbour of node k, in DIRECTIONS order."""
+    """(direction index, neighbour index) of every in-bounds neighbour of node k, in DIRECTIONS order.
+
+    Used by tests only; forward inlines it.
+    """
     nj = flags.nj
     i, j = divmod(k, nj)
     out = []
@@ -122,7 +125,11 @@ def _neighbours(flags: LatticeFlags, k: int) -> list[tuple[int, int]]:
 
 
 def _step_allowed(flags: LatticeFlags, ku: int, kv: int, net: int) -> bool:
-    """Lattice.edge_ok(u, v, net) for neighbouring in-bounds nodes ku, kv."""
+    """Lattice.edge_ok(u, v, net) for neighbouring in-bounds nodes ku, kv.
+
+    The edge rule lives in three places: Lattice.edge_ok, this function and the inline checks in
+    _StepSearch.forward; change all three together.
+    """
     if flags.blocked[ku] or flags.blocked[kv]:
         return False
     tu, tv = flags.tile[ku], flags.tile[kv]
@@ -246,6 +253,7 @@ class _StepSearch:
                     rec = rec[2]
                 return path[::-1], g, refused
             expanded.add(k)
+            # Edge rule, one of three copies (with Lattice.edge_ok and _step_allowed; change all together).
             # edge_ok refuses every step out of a blocked node, another net's node, or a tile node other than
             # this net's pin
             ru = reserved[k]

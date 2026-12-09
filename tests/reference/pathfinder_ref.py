@@ -1,4 +1,6 @@
-# FROZEN ORACLE: verbatim copy of casynth/route/pathfinder.py at the start of the router-speed project. Never edit.
+# FROZEN ORACLE: verbatim copy of casynth/route/pathfinder.py at the start of the router-speed project, except for its
+# import of astar_ref (not astar). Never edit. It imports the live casynth Lattice, so changes to Lattice.edge_ok move
+# the oracle too.
 """PathFinder negotiated-congestion routing of every net on the lattice, with crossings.
 
 Each node offers two resources, "h" and "v", capacity 1 each (see astar). Two nets holding "h" and "v" of one

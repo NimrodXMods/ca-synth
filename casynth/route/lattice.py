@@ -70,6 +70,7 @@ class Lattice:
         return self._reserved.get(n)
 
     def edge_ok(self, u: Node, v: Node, net: int) -> bool:
+        # The edge rule has copies in astar._step_allowed and the inline checks in _StepSearch.forward; change all three.
         if abs(u[0] - v[0]) + abs(u[1] - v[1]) != 1:
             return False
         if self.blocked(u) or self.blocked(v):

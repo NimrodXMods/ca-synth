@@ -28,8 +28,8 @@ class RouteParams:
     band_bias: float = 0.5  # north-in / south-out preference, see _band_factor
     # End an attempt after this many rounds without a new best score; None = never (opt-in; the user chose this
     # default, 2026-12-08). Measured stalls: adder4bit stalls 40 rounds at score 2 and then converges; registerfile
-    # max 6; npu1 attempt 1 max 16 and fails; so no patience below 41 is safe. The stop rule is the trigger for a
-    # clean-up pass in a later task.
+    # max 6; npu1 attempt 1 max 16 and fails; so no patience below 41 is safe. The stop rule is the trigger for the
+    # clean-up pass planned in TODO.md ("Next plan, routing robustness").
     patience: int | None = None
 
 
@@ -68,17 +68,17 @@ class _Negotiation:
         todo = unrouted = self.nets
         overused: list[tuple[Node, str]] = []
         best, best_round = None, 0
-        for r in range(self.p.max_iters):
+        for rnd in range(self.p.max_iters):
             unrouted = [net for net in todo if not self._reroute(net)]
             overused = sorted(k for k, n in self.occ.items() if n > 1)
             score = len(overused) + len(unrouted)
             if self.on_round:
-                self.on_round(r, score)
+                self.on_round(rnd, score)
             if not overused and not unrouted:
                 return {net: RoutedNet(net, self.edges[net]) for net in self.nets}
             if best is None or score < best:
-                best, best_round = score, r
-            elif self.p.patience is not None and r - best_round >= self.p.patience:
+                best, best_round = score, rnd
+            elif self.p.patience is not None and rnd - best_round >= self.p.patience:
                 break
             over_set = set(overused)
             todo = sorted(set(unrouted) | {net for net, use in self.used.items()

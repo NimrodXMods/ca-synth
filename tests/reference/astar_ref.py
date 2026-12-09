@@ -1,4 +1,5 @@
 # FROZEN ORACLE: verbatim copy of casynth/route/astar.py at the start of the router-speed project. Never edit.
+# It uses the live casynth Lattice, so changes to Lattice.edge_ok move the oracle too.
 """A* Steiner routing of one net on the lattice.
 
 CA electrical model: a wire pixel with wire on all four sides is a crossing, so a node offers two resources,
