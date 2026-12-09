@@ -1,6 +1,9 @@
 """Build the 19 kernel levels and record result hashes and wall times, or compare two recordings.
 
-  python tools/bench_routes.py run --label L [--levels a,b] [--jobs N]   -> out/bench/L.json
+  python tools/bench_routes.py run --label L [--levels a,b] [--jobs N] [--seeds 1,2,3] [--repo PATH] [--cells DIR]
+                                                                          -> out/bench/L.json
+                          (--seeds: keys "<level>@<seed>"; --repo: build with cwd=PATH, e.g. a checkpoint worktree)
+  python tools/bench_routes.py report A B [--timing-a TA --timing-b TB]   (markdown: per-level table, totals, verdict)
   python tools/bench_routes.py run --label L --stalls [--jobs N]          -> per-attempt PathFinder stall table
   python tools/bench_routes.py compare A B                                (exit 1 if any PNG hash differs)
 
@@ -13,6 +16,7 @@ import hashlib
 import io
 import json
 import os
+import re
 import subprocess
 import sys
 import time
@@ -29,26 +33,57 @@ ALL_LEVELS = LEVELS + V2_LEVELS
 BENCH = ROOT / "out" / "bench"
 
 
-def _build_cmd(label: str, name: str) -> list[str]:
-    png = BENCH / label / (name + ".png")
+def _build_cmd(label: str, name: str, seed: int | None = None, cells: str | None = None) -> list[str]:
+    stem = name if seed is None else f"{name}@{seed}"
+    png = BENCH / label / (stem + ".png")
     png.parent.mkdir(parents=True, exist_ok=True)
     png.unlink(missing_ok=True)
-    return ["build", f"examples/{name}.v", "--netlist", str(FIX / (name + ".json")),
-            "--level", os.path.join(KERNELS, name + ".lua"), "-o", str(png), "-v"]
+    cmd = ["build", f"examples/{name}.v", "--netlist", str(FIX / (name + ".json")),
+           "--level", os.path.join(KERNELS, name + ".lua"), "-o", str(png), "-v"]
+    if seed is not None:
+        cmd += ["--seed", str(seed)]
+    if cells:
+        cmd += ["--cells", str(cells)]
+    return cmd
 
 
-def build_level(label: str, name: str) -> dict:
-    png = BENCH / label / (name + ".png")
+def parse_build_output(text: str) -> dict:
+    """canvas_px (w*h), crossings and widenings from a `build -v` output."""
+    m = re.search(r"^canvas:\s+(\d+)x(\d+) px", text, re.M)
+    c = re.search(r"^nets:\s+\d+ routed, (\d+) crossing", text, re.M)
+    w = re.search(r"after (\d+) widening", text)
+    return {"canvas_px": int(m.group(1)) * int(m.group(2)) if m else None,
+            "crossings": int(c.group(1)) if c else None,
+            "widenings": int(w.group(1)) if w else 0}
+
+
+def wire_pixels(png: Path) -> int | None:
+    """Non-black pixels of a PNG."""
+    if not png.is_file():
+        return None
+    from PIL import Image
+    im = Image.open(png).convert("RGBA")
+    return sum(1 for r, g, b, a in im.getdata() if (r, g, b) != (0, 0, 0))
+
+
+def build_level(label: str, name: str, seed: int | None = None, repo: str | None = None,
+                cells: str | None = None) -> dict:
+    stem = name if seed is None else f"{name}@{seed}"
+    png = BENCH / label / (stem + ".png")
     env = {k: v for k, v in os.environ.items() if k != "CASYNTH_CA_CLI"}
-    cmd = [sys.executable, "-m", "casynth"] + _build_cmd(label, name)
+    cmd = [sys.executable, "-m", "casynth"] + _build_cmd(label, name, seed, cells)
     t0 = time.monotonic()
-    p = subprocess.run(cmd, cwd=ROOT, env=env, capture_output=True, text=True, encoding="utf-8", errors="replace")
+    p = subprocess.run(cmd, cwd=repo or ROOT, env=env, capture_output=True, text=True, encoding="utf-8",
+                       errors="replace")
     wall = time.monotonic() - t0
     sha = hashlib.sha256(png.read_bytes()).hexdigest() if png.is_file() else ""
     lines = [ln for ln in p.stdout.splitlines() if ln.startswith("route:")]
     layout = [ln for ln in p.stdout.splitlines() if ln.startswith(("canvas:", "nets:"))]
-    return {"sha256": sha, "exit": p.returncode, "wall_s": round(wall, 2), "route_lines": lines,
-            "layout_lines": layout}
+    rec = {"sha256": sha, "exit": p.returncode, "wall_s": round(wall, 2), "route_lines": lines,
+           "layout_lines": layout}
+    rec.update(parse_build_output(p.stdout))
+    rec["wire_px"] = wire_pixels(png)
+    return rec
 
 
 def stall_level(label: str, name: str) -> list[dict]:
@@ -99,11 +134,13 @@ def run(args) -> int:
     if args.stalls:
         return run_stalls(args, levels)
     results = {}
+    seeds = [int(x) for x in args.seeds.split(",")] if args.seeds else [None]
+    keys = [(n, sd, n if sd is None else f"{n}@{sd}") for sd in seeds for n in levels]
     with ThreadPoolExecutor(max_workers=max(1, args.jobs)) as ex:
-        futs = {n: ex.submit(build_level, args.label, n) for n in levels}
-        for n in levels:
-            r = results[n] = futs[n].result()
-            print(f"{n:24s} exit {r['exit']} {r['wall_s']:8.1f} s  {r['sha256'][:12]}", flush=True)
+        futs = {k: ex.submit(build_level, args.label, n, sd, args.repo, args.cells) for n, sd, k in keys}
+        for _, _, k in keys:
+            r = results[k] = futs[k].result()
+            print(f"{k:24s} exit {r['exit']} {r['wall_s']:8.1f} s  {r['sha256'][:12]}", flush=True)
     BENCH.mkdir(parents=True, exist_ok=True)
     out = BENCH / (args.label + ".json")
     out.write_text(json.dumps(results, indent=1), encoding="utf-8")
@@ -158,6 +195,62 @@ def compare(args) -> int:
     return 1 if differ else 0
 
 
+TIME_TOL = 1.2   # acceptance: no level's build time more than 20% worse
+TIME_FLOOR = 0.5  # seconds; smaller absolute differences are timer noise
+
+
+def totals(d: dict) -> dict:
+    t = {"canvas_px": 0, "crossings": 0, "wire_px": 0, "widenings": 0, "wall_s": 0.0}
+    for r in d.values():
+        for k in t:
+            t[k] += r.get(k) or 0
+    return t
+
+
+def report(a: dict, b: dict, la: str, lb: str, ta: dict | None = None, tb: dict | None = None):
+    """Markdown comparison of two recordings. `ta`/`tb` optionally override wall_s for the time check
+    (e.g. --jobs 1 runs). Returns (text, keys regressing on canvas or crossings)."""
+    keys = [k for k in a if k in b]
+    ta, tb = ta or {}, tb or {}
+    def wall(d, over, k):
+        return (over[k] if k in over else d[k])["wall_s"]
+    out = [f"### Totals ({len(keys)} builds)", "", f"| | {la} | {lb} |", "|---|---:|---:|"]
+    A, B = totals({k: a[k] for k in keys}), totals({k: b[k] for k in keys})
+    for k in ("canvas_px", "crossings", "wire_px", "widenings", "wall_s"):
+        out.append(f"| {k} | {A[k]:g} | {B[k]:g} |")
+    out += ["", f"| build | canvas {la} | {lb} | crossings {la} | {lb} | wire {la} | {lb} | widen {la} | {lb} "
+            f"| wall_s {la} | {lb} |", "|---|" + "---:|" * 10]
+    regress, slow = [], []
+    for k in keys:
+        x, y = a[k], b[k]
+        out.append(f"| {k} | {x['canvas_px']} | {y['canvas_px']} | {x['crossings']} | {y['crossings']} | "
+                   f"{x['wire_px']} | {y['wire_px']} | {x['widenings']} | {y['widenings']} | "
+                   f"{wall(a, ta, k):.1f} | {wall(b, tb, k):.1f} |")
+        if y["canvas_px"] > x["canvas_px"] or y["crossings"] > x["crossings"]:
+            regress.append(k)
+        wa, wb = wall(a, ta, k), wall(b, tb, k)
+        if wb > wa * TIME_TOL and wb - wa > TIME_FLOOR:
+            slow.append(f"{k} ({wa:.1f} -> {wb:.1f} s, +{(wb / wa - 1) * 100:.0f}%)")
+    out += ["", "### Regressions (worse canvas or crossings)", ""]
+    out += [f"- {k}: canvas {a[k]['canvas_px']} -> {b[k]['canvas_px']}, crossings {a[k]['crossings']} -> "
+            f"{b[k]['crossings']}" for k in regress] or ["- none"]
+    out += ["", "### Slow builds (more than 20% slower)", ""] + ([f"- {s}" for s in slow] or ["- none"])
+    ok = lambda v: "PASS" if v else "FAIL"
+    out += ["", f"**Verdict** vs {la}: canvas: {ok(B['canvas_px'] <= A['canvas_px'])} "
+            f"({A['canvas_px']} -> {B['canvas_px']}); crossings: {ok(B['crossings'] <= A['crossings'])} "
+            f"({A['crossings']} -> {B['crossings']}); time: {ok(not slow)} "
+            f"({len(slow)} level(s) over +20%)"]
+    return "\n".join(out) + "\n", regress
+
+
+def report_cmd(args) -> int:
+    load = lambda x: json.loads((BENCH / (x + ".json")).read_text(encoding="utf-8"))
+    text, _ = report(load(args.a), load(args.b), args.a, args.b,
+                     load(args.timing_a) if args.timing_a else None, load(args.timing_b) if args.timing_b else None)
+    print(text, end="")
+    return 0
+
+
 def main(argv=None) -> int:
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     sub = ap.add_subparsers(dest="cmd", required=True)
@@ -167,11 +260,19 @@ def main(argv=None) -> int:
     r.add_argument("--jobs", type=int, default=1)
     r.add_argument("--stalls", action="store_true",
                    help="build in-process and report per routing attempt: converged, rounds, longest stall")
+    r.add_argument("--seeds", help="comma-separated placement seeds; keys become <level>@<seed>")
+    r.add_argument("--repo", help="build with cwd=PATH (e.g. a checkpoint worktree) instead of this repo")
+    r.add_argument("--cells", help="cell tile directory passed to build --cells")
+    rp = sub.add_parser("report")
+    rp.add_argument("a")
+    rp.add_argument("b")
+    rp.add_argument("--timing-a", help="recording whose wall_s replaces A's for the time check (e.g. --jobs 1)")
+    rp.add_argument("--timing-b")
     c = sub.add_parser("compare")
     c.add_argument("a")
     c.add_argument("b")
     args = ap.parse_args(argv)
-    return run(args) if args.cmd == "run" else compare(args)
+    return {"run": run, "compare": compare, "report": report_cmd}[args.cmd](args)
 
 
 if __name__ == "__main__":
