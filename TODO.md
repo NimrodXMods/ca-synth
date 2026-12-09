@@ -65,12 +65,14 @@ CA and record level, commit and result.
       (alpha-encoded magic, img.c:1170-1174), with per-layer wire R/C (`r_per_w`/`c_per_w`). Research how layers
       interconnect before using them for routing. v1 is single-layer. (the user, 2026-12-07)
 - [ ] Wire-delay check: CA rejects over-long nets (`STATUS_TOOSLOW`, sim.c:570-612, SIM_MAX_WIRE_DELAY 6000);
-      the checker does not model it. Add a crude Elmore estimate before designs get large (v1 nets are far below).
+      the checker does not model it. Add a crude Elmore estimate before designs get large (v1 nets are far below). Deferred until a design actually
+      hits it (the user, 2026-12-08).
 - [x] Level parser: accept `2` (don't-care) test tokens; reject width 0 (v2 Task 1).
 - [ ] Level parser: ignore AddPort calls inside Lua comments.
 - [x] Placement: make the logic-depth DFS iterative (recursion limit near ~1000 levels) (v2 Task 1).
 - [ ] Build time: a failing routing attempt on `npu1` takes about 175 s of its 220 s build; speed up the router or
-      detect non-convergence sooner before larger designs.
+      detect non-convergence sooner before larger designs. In progress: `docs/superpowers/specs/2026-12-08-router-speed-design.md`
+      (priorities before v3: build speed, then layout quality; the user, 2026-12-08).
 - [ ] Tests: add a NAND(X,0)=1 evaluator regression test; attach outward stubs to every tile pin in all 8
       orientations. (Deferred minors from the v1 reviews, 2026-12-07; the strict anneal cost decrease on adder4bit
       and the incremental-vs-full cost check are in `tests/test_place.py` since v2 Task 3.)
